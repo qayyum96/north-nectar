@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ReactNode } from "react";
@@ -10,8 +11,13 @@ import type { ReactNode } from "react";
 
 export const OG_SIZE = { width: 1200, height: 630 };
 
-const fontFile = (pkg: string, file: string) =>
-  join(process.cwd(), "node_modules", "@fontsource", pkg, "files", file);
+/** The font file, from the app's node_modules or, when packages are hoisted, the repo root's. */
+const fontFile = (pkg: string, file: string) => {
+  const local = join(process.cwd(), "node_modules", "@fontsource", pkg, "files", file);
+  return existsSync(local)
+    ? local
+    : join(process.cwd(), "..", "..", "node_modules", "@fontsource", pkg, "files", file);
+};
 
 export async function loadOgFonts() {
   const [oswald, figtree] = await Promise.all([
