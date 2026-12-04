@@ -16,3 +16,5 @@ onlyBuiltDependencies:
 # Remove once @tailwindcss/node imports it as ESM.
 overrides:
   "@tailwindcss/node>magic-string": "0.30.21"
+patchedDependencies:
+  "@opennextjs/aws@4.2.0": patches/@opennextjs__aws@4.2.0.patch

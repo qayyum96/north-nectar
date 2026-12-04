@@ -1,0 +1,12 @@
+diff --git a/dist/overrides/converters/edge.js b/dist/overrides/converters/edge.js
+index a5a9641d1651b45d4c73004dc57b72882d3c14c8..44ce2afbfaeb5961bffed3c821c966a5b310ee14 100644
+--- a/dist/overrides/converters/edge.js
++++ b/dist/overrides/converters/edge.js
+@@ -1,5 +1,6 @@
+ import { Buffer } from "node:buffer";
+-import cookieParser from "cookie";
++// cookie 1.x has no default export; a namespace import works in every bundler (Cloudflare Node middleware).
++import * as cookieParser from "cookie";
+ import { parseSetCookieHeader } from "../../http/util.js";
+ import { getQueryFromSearchParams } from "./utils.js";
+ // https://fetch.spec.whatwg.org/#statuses

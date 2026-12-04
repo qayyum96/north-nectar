@@ -8,5 +8,9 @@
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "northnectar-admin" }],
   "images": { "binding": "IMAGES" },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Non-secret runtime settings. Secrets (Supabase service key, refresh secret, R2 keys) are Worker
+  // secrets: `wrangler secret put NAME` or the dashboard. keep_vars keeps dashboard values on deploy.
+  "vars": {"CATALOG_SOURCE":"supabase"},
+  "keep_vars": true
 }
