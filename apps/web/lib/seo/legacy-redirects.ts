@@ -21,8 +21,11 @@ export interface LegacyTarget {
 
 /** Old WooCommerce product slugs (/product/<slug>/). */
 export const LEGACY_PRODUCTS: Record<string, LegacyTarget> = {
-  "dried-sea-buckthorn-berries": { product: "dried-sea-buckthorn-berries", category: "superfoods" },
-  "premium-sanghuang-mushroom": { product: "wild-sanghuang-mushroom", category: "superfoods" },
+  "dried-sea-buckthorn-berries": {
+    product: "dried-sea-buckthorn-berries",
+    category: "super-foods",
+  },
+  "premium-sanghuang-mushroom": { product: "wild-sanghuang-mushroom", category: "super-foods" },
   "premium-mulethi-roots": { product: "mulethi-roots-licorice", category: "herbal-roots" },
   "premium-himalayan-shilajit-resin": { product: "himalayan-shilajit-resin", category: "shilajit" },
   "himalayan-organic-dried-apricots": {
@@ -95,7 +98,7 @@ const KEYWORD_RULES: [RegExp, LegacyTarget][] = [
   [/honey/, { category: "pure-honey" }],
   [/oil/, { category: "natural-oils" }],
   [/tea/, { category: "herbal-tea" }],
-  [/superfood|energy/, { category: "superfoods" }],
+  [/superfood|energy/, { category: "super-foods" }],
   [/dry-fruit/, { category: "dry-fruits" }],
   [/wholesale|bulk|export|oem|private-label/, { category: "wholesale" }],
   [

@@ -12,7 +12,7 @@ export const shopContent = {
   },
   allLabel: "All products",
   /** Category chip order (mockup: Herbal tea, Herbal roots, Dry fruits, Superfoods); others follow. */
-  categoryOrder: ["herbal-tea", "herbal-roots", "dry-fruits", "superfoods"],
+  categoryOrder: ["herbal-tea", "herbal-roots", "dry-fruits", "super-foods"],
   bulk: {
     title: "Buying in bulk?",
     text: "Wholesale and export prices for retailers, hakeems and exporters.",

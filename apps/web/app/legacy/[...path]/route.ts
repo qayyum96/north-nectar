@@ -1,4 +1,5 @@
 import { getPostBySlug } from "@/lib/blog";
+import { findSlugRedirect } from "@/lib/slug-redirects";
 import { catalog } from "@/lib/catalog";
 import { categoryPath, postPath, productPath } from "@/lib/routes";
 import { absoluteUrl } from "@/lib/seo/config";
@@ -21,6 +22,12 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pat
       to = productPath(target.product);
     } else if (target.category && (await catalog.getCategoryBySlug(target.category))) {
       to = categoryPath(target.category);
+    } else {
+      // Renamed or deleted since this map was written (public.slug_redirects).
+      to =
+        (target.product && (await findSlugRedirect("product", target.product))) ||
+        (target.category && (await findSlugRedirect("category", target.category))) ||
+        to;
     }
   }
 

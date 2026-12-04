@@ -23,6 +23,7 @@ import { showPlaceholderContent } from "@/lib/env";
 import { categoryPath, productPath } from "@/lib/routes";
 import { productJsonLd, type ShippingFacts } from "@/lib/seo/json-ld";
 import { buildMetadata } from "@/lib/seo/metadata";
+import { redirectMissing } from "@/lib/slug-redirects";
 
 /** Pre-built for every active product; new products render on first visit; refreshed hourly. */
 export const revalidate = 3600;
@@ -83,7 +84,10 @@ export default async function ProductPage({ params }: Props) {
   const { slug } = await params;
   // Drafts are never returned by the repository, so they 404 like unknown slugs.
   const product = await catalog.getProductBySlug(slug);
-  if (!product) notFound();
+  if (!product) {
+    await redirectMissing("product", slug);
+    notFound();
+  }
 
   const [categories, related, settings] = await Promise.all([
     catalog.getCategories(),

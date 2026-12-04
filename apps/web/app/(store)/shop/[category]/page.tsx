@@ -7,6 +7,7 @@ import { catalog } from "@/lib/catalog";
 import { categoryPath } from "@/lib/routes";
 import { faqJsonLd } from "@/lib/seo/json-ld";
 import { buildMetadata } from "@/lib/seo/metadata";
+import { redirectMissing } from "@/lib/slug-redirects";
 
 /** Pre-built for every active category; new categories render on first visit; refreshed hourly. */
 export const revalidate = 3600;
@@ -34,7 +35,10 @@ export default async function CategoryPage({ params }: Props) {
   const { category: slug } = await params;
   // getCategoryBySlug only returns active categories that contain active products.
   const category = await catalog.getCategoryBySlug(slug);
-  if (!category) notFound();
+  if (!category) {
+    await redirectMissing("category", slug);
+    notFound();
+  }
 
   const [products, categories, counts, all] = await Promise.all([
     catalog.getProducts({ category: category.slug }),

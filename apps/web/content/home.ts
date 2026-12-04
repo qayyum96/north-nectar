@@ -57,7 +57,7 @@ export const homeContent = {
     eyebrow: "Most loved",
     title: "Best sellers",
     /** Category tabs, in this order, shown only for categories that have active products. */
-    tabCategorySlugs: ["superfoods", "herbal-roots", "dry-fruits"],
+    tabCategorySlugs: ["super-foods", "herbal-roots", "dry-fruits"],
   },
   newArrivals: { eyebrow: "Fresh from the valley", title: "New arrivals" },
 
