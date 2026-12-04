@@ -8,22 +8,30 @@ import { categoryPath, productPath, type NavGroup, type NavLink } from "@/lib/ro
  * active products and categories. Client components must import from "@/lib/routes" instead.
  */
 
-const MAX_LINKS_PER_GROUP = 5;
+const MAX_LINKS_PER_GROUP = 4;
+/** Two rows of four in the desktop menu. */
+const MAX_GROUPS = 8;
 
-/** One group per active category, listing its best-selling active products. */
+/**
+ * One group per active category (categories without live products are already left out),
+ * listing its best-selling products by their short name; "View all" covers the rest.
+ */
 export async function getShopMenu(): Promise<NavGroup[]> {
   const [categories, products] = await Promise.all([
     catalog.getCategories(),
     catalog.getProducts({ sort: "best-selling" }),
   ]);
-  return categories.slice(0, 4).map((category) => ({
-    title: category.name,
-    href: categoryPath(category.slug),
-    links: products
-      .filter((p) => p.categoryId === category.id)
-      .slice(0, MAX_LINKS_PER_GROUP)
-      .map((p) => ({ label: p.name, href: productPath(p.slug) })),
-  }));
+  return categories.slice(0, MAX_GROUPS).map((category) => {
+    const inCategory = products.filter((p) => p.categoryId === category.id);
+    return {
+      title: category.name,
+      href: categoryPath(category.slug),
+      total: inCategory.length,
+      links: inCategory
+        .slice(0, MAX_LINKS_PER_GROUP)
+        .map((p) => ({ label: p.shortName ?? p.name, href: productPath(p.slug) })),
+    };
+  });
 }
 
 export async function getFooterShopLinks(): Promise<NavLink[]> {

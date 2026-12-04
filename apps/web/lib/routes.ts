@@ -12,6 +12,8 @@ export interface NavGroup {
   title: string;
   href: string;
   links: NavLink[];
+  /** How many items the group has in total (shows "View all" when more than `links`). */
+  total?: number;
 }
 
 export type PrimaryNavKey = "home" | "shop" | "about" | "blog" | "contact";

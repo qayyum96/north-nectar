@@ -204,6 +204,14 @@ function ShopMenu({
                       </li>
                     ))}
                   </ul>
+                  {group.total && group.total > group.links.length ? (
+                    <Link
+                      href={group.href}
+                      className="mt-1 inline-flex min-h-9 items-center gap-1 text-sm font-semibold text-forest-600 hover:underline"
+                    >
+                      View all {group.total} <ArrowRightIcon size={14} />
+                    </Link>
+                  ) : null}
                 </div>
               ))}
             </div>
