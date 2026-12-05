@@ -1,12 +1,16 @@
 import { getMinPrice } from "@northnectar/data";
 import { formatPkr } from "@northnectar/ui";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { ImageResponse } from "next/og";
-import sharp from "sharp";
 import { catalog } from "@/lib/catalog";
 import { images } from "@/lib/images";
-import { OG_SIZE, OgFrame, loadOgFonts, publicAsDataUri } from "@/lib/og";
+import {
+  OG_SIZE,
+  OgFrame,
+  asJpeg,
+  loadOgFonts,
+  photoAsPngDataUri,
+  publicAsDataUri,
+} from "@/lib/og";
 
 /**
  * Per-product social share image at a stable URL: /og/product/[slug] (1200x630 PNG).
@@ -19,21 +23,6 @@ const size = OG_SIZE;
 export async function generateStaticParams() {
   const products = await catalog.getProducts();
   return products.map((p) => ({ slug: p.slug }));
-}
-
-/** Product images are WebP, which the OG renderer cannot read: convert to PNG first. */
-async function productImageDataUri(src: string) {
-  if (/^https?:\/\//.test(src)) {
-    const res = await fetch(src);
-    const png = await sharp(Buffer.from(await res.arrayBuffer()))
-      .resize(520, 520, { fit: "inside" })
-      .png()
-      .toBuffer();
-    return `data:image/png;base64,${png.toString("base64")}`;
-  }
-  const file = await readFile(join(process.cwd(), "public", src.replace(/^\//, "")));
-  const png = await sharp(file).resize(520, 520, { fit: "inside" }).png().toBuffer();
-  return `data:image/png;base64,${png.toString("base64")}`;
 }
 
 export async function GET(_request: Request, { params }: { params: Promise<{ slug: string }> }) {
@@ -50,10 +39,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
 
   const category = categories.find((c) => c.id === product.categoryId);
   const main = product.images[0];
-  const picture = main ? await productImageDataUri(main.src) : null;
+  const picture = main ? await photoAsPngDataUri(main.src, 520) : null;
   const minPrice = getMinPrice(product);
 
-  return new ImageResponse(
+  const image = new ImageResponse(
     <OgFrame emblem={emblem}>
       <div
         style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 48 }}
@@ -110,4 +99,5 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
     </OgFrame>,
     { ...size, fonts },
   );
+  return asJpeg(image);
 }

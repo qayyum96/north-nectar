@@ -1,6 +1,7 @@
 "use server";
 
 import type { OrderLine } from "@northnectar/types";
+import { after } from "next/server";
 import { checkoutContent } from "@/content/checkout";
 import { getVariantCatalog } from "@/lib/commerce/get-variant-catalog";
 import { normalisePakistanMobile } from "@/lib/commerce/phone";
@@ -14,6 +15,7 @@ import {
 import { getCommerceSettings } from "@/lib/commerce/settings";
 import { computeTotals, findDiscountCode } from "@/lib/constants/commerce";
 import { supabaseService } from "@/lib/supabase/server";
+import { sendOrderPlacedEmails } from "./emails";
 import { rememberOrder } from "./order-cookie";
 import {
   checkoutSchema,
@@ -212,8 +214,10 @@ export async function placeOrder(
     { order_id: string; order_number: string; access_token: string } | undefined;
   if (!row) return { ok: false, kind: "error", message: checkoutContent.errors.generic };
 
-  // TODO(email): send the customer a receipt and notify the shop (Resend) once the domain is set
-  // up. WhatsApp updates are sent from the admin with one tap.
+  // Receipt for the customer and an alert for the shop, sent after the response so the shopper
+  // never waits on email. WhatsApp updates are sent from the admin with one tap.
+  const bank = settings.payments.bank_transfer;
+  after(() => sendOrderPlacedEmails(row.order_id, bank));
   await rememberOrder({ number: row.order_number, token: row.access_token });
 
   return { ok: true, number: row.order_number };

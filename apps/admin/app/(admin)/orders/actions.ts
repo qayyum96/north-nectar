@@ -1,8 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { requireStaff } from "@/lib/auth";
+import { emailStatusUpdate } from "@/lib/order-emails";
 import { firstName, whatsappLink } from "@/lib/format";
 import {
   COURIERS,
@@ -95,6 +97,13 @@ export async function updateOrderStatus(input: z.input<typeof statusInput>): Pro
     p_refund: v.refund ?? false,
   });
   if (error) return { ok: false, error: friendlyError(error.message) };
+
+  // Email the customer about shipping, delivery or cancellation (after the response; skipped
+  // until RESEND_API_KEY is set). "Confirmed" is not emailed: it can be undone a moment later.
+  if (v.to === "shipped" || v.to === "delivered" || v.to === "cancelled") {
+    const to = v.to;
+    after(() => emailStatusUpdate(supabase, v.orderId, to));
+  }
 
   const info = await orderInfo(v.orderId);
   refresh(info?.number);

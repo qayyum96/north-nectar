@@ -1,28 +1,61 @@
-import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { ReactNode } from "react";
 
 /**
- * Shared helpers for next/og images (site default now, products in Phase 3).
- * Fonts come from @fontsource packages as WOFF (Satori does not read WOFF2), read from disk at
- * build time, so no network access is needed.
+ * Shared helpers for next/og images (site default, apple icon, products).
+ * On Cloudflare there is no file system and no sharp: files in /public are read through the
+ * static-assets binding, and product photos (WebP, which the renderer cannot read) are converted
+ * to PNG by the Cloudflare Images binding. Locally (next dev / next start) the disk and sharp are
+ * used. Fonts are WOFF copies in /public/fonts/og (the renderer does not read WOFF2).
  */
 
 export const OG_SIZE = { width: 1200, height: 630 };
 
-/** The font file, from the app's node_modules or, when packages are hoisted, the repo root's. */
-const fontFile = (pkg: string, file: string) => {
-  const local = join(process.cwd(), "node_modules", "@fontsource", pkg, "files", file);
-  return existsSync(local)
-    ? local
-    : join(process.cwd(), "..", "..", "node_modules", "@fontsource", pkg, "files", file);
+type Bindings = {
+  ASSETS?: { fetch(input: string): Promise<Response> };
+  IMAGES?: { input(stream: ReadableStream): ImageTransformer };
 };
+type ImageTransformer = {
+  transform(options: { width: number; height: number; fit: "scale-down" }): ImageTransformer;
+  output(options: {
+    format: "image/png" | "image/jpeg";
+    quality?: number;
+  }): Promise<{ response(): Response }>;
+};
+
+/** The Worker's bindings, or null when not running on Cloudflare. */
+function cloudflare(): Bindings | null {
+  try {
+    return getCloudflareContext().env as unknown as Bindings;
+  } catch {
+    return null;
+  }
+}
+
+/** Reads a file from /public (path like "/fonts/og/oswald-700.woff"), as a Response. */
+async function publicFile(path: string): Promise<Response> {
+  const assets = cloudflare()?.ASSETS;
+  if (assets) return assets.fetch(`https://assets.local${path}`);
+  const [{ readFile }, { join }] = await Promise.all([
+    import("node:fs/promises"),
+    import("node:path"),
+  ]);
+  return new Response(await readFile(join(process.cwd(), "public", path.replace(/^\//, ""))));
+}
+
+async function readPublic(path: string): Promise<ArrayBuffer> {
+  const res = await publicFile(path);
+  if (!res.ok) throw new Error(`Static file ${path}: ${res.status}`);
+  return res.arrayBuffer();
+}
+
+const toDataUri = (data: ArrayBuffer | Uint8Array, mime: string) =>
+  `data:${mime};base64,${Buffer.from(data as ArrayBuffer).toString("base64")}`;
 
 export async function loadOgFonts() {
   const [oswald, figtree] = await Promise.all([
-    readFile(fontFile("oswald", "oswald-latin-700-normal.woff")),
-    readFile(fontFile("figtree", "figtree-latin-600-normal.woff")),
+    readPublic("/fonts/og/oswald-700.woff"),
+    readPublic("/fonts/og/figtree-600.woff"),
   ]);
   return [
     { name: "Oswald", data: oswald, weight: 700 as const, style: "normal" as const },
@@ -32,8 +65,58 @@ export async function loadOgFonts() {
 
 /** Reads a file from /public and returns a data URI usable in <img src>. */
 export async function publicAsDataUri(path: string, mime: string) {
-  const buf = await readFile(join(process.cwd(), "public", path.replace(/^\//, "")));
-  return `data:${mime};base64,${buf.toString("base64")}`;
+  return toDataUri(await readPublic(path), mime);
+}
+
+/**
+ * A product photo (remote URL or /public path) as a PNG data URI at most `max` px square, or null
+ * if it cannot be loaded, so a share image never fails because of its photo.
+ */
+export async function photoAsPngDataUri(src: string, max: number): Promise<string | null> {
+  try {
+    const source = /^https?:\/\//.test(src) ? await fetch(src) : await publicFile(src);
+    if (!source.ok || !source.body) return null;
+    const images = cloudflare()?.IMAGES;
+    if (images) {
+      const result = await images
+        .input(source.body)
+        .transform({ width: max, height: max, fit: "scale-down" })
+        .output({ format: "image/png" });
+      return toDataUri(await result.response().arrayBuffer(), "image/png");
+    }
+    const { default: sharp } = await import("sharp");
+    const png = await sharp(Buffer.from(await source.arrayBuffer()))
+      .resize(max, max, { fit: "inside" })
+      .png()
+      .toBuffer();
+    return toDataUri(png, "image/png");
+  } catch (error) {
+    console.error("Share image photo failed:", src, error);
+    return null;
+  }
+}
+
+/**
+ * On Cloudflare, re-encodes a rendered share image (PNG) as JPEG: a photo makes the PNG ~500 KB,
+ * and WhatsApp skips link previews much over 300 KB. Locally, or if conversion fails, the PNG is
+ * returned unchanged.
+ */
+export async function asJpeg(rendered: Response): Promise<Response> {
+  const images = cloudflare()?.IMAGES;
+  if (!images) return rendered;
+  const png = await rendered.arrayBuffer();
+  const headers = { "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400" };
+  try {
+    const result = await images
+      .input(new Response(png).body!)
+      .output({ format: "image/jpeg", quality: 85 });
+    return new Response(result.response().body, {
+      headers: { ...headers, "Content-Type": "image/jpeg" },
+    });
+  } catch (error) {
+    console.error("Share image JPEG conversion failed:", error);
+    return new Response(png, { headers: { ...headers, "Content-Type": "image/png" } });
+  }
 }
 
 /** Branded frame: forest gradient, cream emblem, footer strip. */

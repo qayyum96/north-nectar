@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./utils": "./src/product-utils.ts",
-    "./commerce-settings": "./src/commerce-settings.ts"
+    "./commerce-settings": "./src/commerce-settings.ts",
+    "./order-emails": "./src/order-emails.ts"
   },
   "scripts": {
     "lint": "eslint .",
