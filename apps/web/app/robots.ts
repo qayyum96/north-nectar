@@ -14,7 +14,7 @@ export default function robots(): MetadataRoute.Robots {
         userAgent: "*",
         allow: "/",
         // Transactional pages carry no search value (they are also noindex).
-        disallow: ["/cart", "/checkout", "/order-confirmation", "/wishlist", "/api/"],
+        disallow: ["/cart", "/checkout", "/order-confirmation", "/wishlist", "/account", "/api/"],
       },
     ],
     sitemap: absoluteUrl("/sitemap.xml"),

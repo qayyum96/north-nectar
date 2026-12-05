@@ -1,3 +1,4 @@
+import { AccountButton } from "@/features/account/account-button";
 import { CartButton } from "@/features/cart/cart-button";
 import { getShopMenu } from "@/lib/navigation";
 import { HeaderSearch } from "./header-search";
@@ -32,9 +33,11 @@ export async function SiteHeader() {
             <HeaderSearch id="search-desktop" className="hidden xl:block" />
             <div className="flex items-center gap-1 lg:hidden">
               <MobileSearch />
+              <AccountButton variant="mobile" />
               <CartButton variant="mobile" />
             </div>
-            <div className="hidden lg:block">
+            <div className="hidden items-center gap-[10px] lg:flex">
+              <AccountButton variant="desktop" />
               <CartButton variant="desktop" />
             </div>
           </div>
