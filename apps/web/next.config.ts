@@ -25,7 +25,9 @@ const nextConfig: NextConfig = {
   // Workspace packages ship TypeScript source; Next compiles them.
   transpilePackages: ["@northnectar/ui", "@northnectar/data", "@northnectar/types"],
   images: {
-    formats: ["image/avif", "image/webp"],
+    // WebP only: AVIF is slower to encode on Cloudflare and has been linked to renderer crashes in
+    // some Chrome builds on Windows.
+    formats: ["image/webp"],
     // Product imagery is mostly square; these widths cover cards (2 to 4 columns) and galleries.
     deviceSizes: [360, 414, 640, 768, 1024, 1280, 1536],
     imageSizes: [48, 64, 96, 128, 160, 256, 320],
