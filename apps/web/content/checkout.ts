@@ -147,7 +147,7 @@ export const confirmationContent = {
     estimate: "Estimated delivery ",
     steps: (eta: string) => [
       { title: "Order placed", text: "Today" },
-      { title: "Packed at source", text: "Within 1 working day" },
+      { title: "Packed", text: "Within 1 working day" },
       { title: "On the way", text: "We will WhatsApp tracking" },
       { title: "Delivered", text: eta },
     ],
@@ -172,7 +172,7 @@ export const confirmationContent = {
       after: ` to pay ${total}. Your order is packed as soon as payment arrives.`,
     }),
     deliveryText: (method: string) =>
-      `${method === "express" ? "1 to 2 working days." : "3 to 5 working days."} Packed and sent from Khaplu.`,
+      `${method === "express" ? "1 to 2 working days." : "3 to 5 working days."} Packed and sent from Rawalpindi.`,
   },
   order: {
     title: "Your order",

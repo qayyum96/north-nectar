@@ -9,7 +9,6 @@ import { CartLineItem } from "./cart-line-item";
 import type { CartSuggestion } from "./cart-suggestion";
 import { CartBagIcon } from "./cart-bag-icon";
 import { FreeDeliveryProgress } from "./free-delivery-progress";
-import { PaymentBadges } from "./payment-badges";
 import { selectCount, selectSubtotal, useCartStore } from "./store";
 
 const copy = cartContent.drawer;
@@ -42,21 +41,22 @@ export function CartDrawer({
         <span className="font-display text-[24px] font-bold uppercase">{formatPkr(subtotal)}</span>
       </div>
       <p className="m-0 text-[14px] text-[#6a665a]">{copy.note}</p>
-      <Link
-        href="/checkout"
-        onClick={close}
-        className="inline-flex h-14 items-center justify-center rounded-full bg-forest-600 font-display text-[18px] font-semibold tracking-[0.04em] text-white uppercase hover:bg-forest-700"
-      >
-        {copy.checkout}
-      </Link>
-      <Link
-        href="/cart"
-        onClick={close}
-        className="inline-flex h-[50px] items-center justify-center rounded-full bg-[#efe7d6] text-[15px] font-bold text-ink hover:bg-[#e5dbc4]"
-      >
-        {copy.viewCart}
-      </Link>
-      <PaymentBadges />
+      <div className="flex gap-3">
+        <Link
+          href="/cart"
+          onClick={close}
+          className="inline-flex h-14 flex-1 items-center justify-center rounded-full bg-[#efe7d6] text-[15px] font-bold text-ink hover:bg-[#e5dbc4]"
+        >
+          {copy.viewCart}
+        </Link>
+        <Link
+          href="/checkout"
+          onClick={close}
+          className="inline-flex h-14 flex-[1.6] items-center justify-center rounded-full bg-forest-600 font-display text-[18px] font-semibold tracking-[0.04em] text-white uppercase hover:bg-forest-700"
+        >
+          {copy.checkout}
+        </Link>
+      </div>
     </div>
   ) : null;
 

@@ -21,8 +21,8 @@ export function shippingPolicyFor(settings: CommerceSettings): PolicyDocument {
     shortTitle: "Shipping policy",
     metaDescription: `How North Nectar delivers across Pakistan: delivery times, charges${freeOver ? `, free delivery ${f.freeOverVaries ? `from ${freeOver} depending on your city` : `over ${freeOver}`}` : ""}, cash on delivery and order tracking.`,
     status: "final",
-    lastUpdated: "2026-11-24",
-    intro: `We pack every order at our unit in ${address.district}, Gilgit-Baltistan, and deliver to all cities and most towns in Pakistan through trusted courier partners.`,
+    lastUpdated: "2026-12-05",
+    intro: `We pack every order at our store in ${address.locality} and deliver to all cities and most towns in Pakistan through trusted courier partners.`,
     sections: [
       {
         heading: "Processing time",

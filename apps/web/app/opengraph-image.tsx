@@ -37,7 +37,7 @@ export default async function OpengraphImage() {
           <span style={{ color: "#d1ae6c" }}>Himalayas for you</span>
         </div>
         <div style={{ fontSize: 30, color: "#e7efe2", marginTop: 24, maxWidth: 900 }}>
-          Natural products from Hunza and Gilgit-Baltistan, packed at source.
+          Natural products from Hunza and Gilgit-Baltistan, sourced direct.
         </div>
       </div>
     </OgFrame>,

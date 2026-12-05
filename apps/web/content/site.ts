@@ -9,7 +9,7 @@ export const topBar = {
 };
 
 export const footerCopy = {
-  blurb: "Nature from the mountains of Gilgit-Baltistan. Picked by hand and packed at source.",
+  blurb: "Nature from the mountains of Gilgit-Baltistan. Picked by hand and sourced direct.",
   copyright: (year: number) => `© ${year} ${siteConfig.name}. All rights reserved.`,
 };
 

@@ -4,7 +4,7 @@ import { siteConfig } from "@/lib/seo/config";
 export const shopContent = {
   title: "Shop the harvest",
   intro:
-    "Pure products from Gilgit-Baltistan, gathered by hand, naturally dried and packed at source.",
+    "Pure products from Gilgit-Baltistan, gathered by hand, naturally dried and sourced direct from the valleys.",
   meta: {
     title: "Shop Natural Himalayan Products",
     description:

@@ -7,13 +7,13 @@ export const aboutContent = {
   meta: {
     title: "Our Story: Harvests from Gilgit-Baltistan",
     description:
-      "North Nectar brings the pure harvests of Hunza and Ghanche to homes across Pakistan: herbs, roots, berries and fruits, hand-picked and packed at source.",
+      "North Nectar brings the pure harvests of Hunza and Ghanche to homes across Pakistan: herbs, roots, berries and fruits, hand-picked and sourced direct from local families.",
   },
   hero: {
     eyebrow: "Our story",
     title: "From the valleys of",
     highlight: "Gilgit-Baltistan",
-    lead: "North Nectar brings the pure harvests of Hunza and Ghanche to homes across Pakistan. Herbs, roots, berries and fruits, gathered by hand and packed where they grow.",
+    lead: "North Nectar brings the pure harvests of Hunza and Ghanche to homes across Pakistan. Herbs, roots, berries and fruits, gathered by hand and bought direct from the families who harvest them.",
     images: [images.about.heroBasket, images.about.heroFlatlay] as const,
   },
   intro: {
@@ -22,7 +22,7 @@ export const aboutContent = {
       "We started North Nectar to bring the pure harvests of our mountains to every home in Pakistan, exactly as nature made them.",
     paragraphs: [
       "Families in Gilgit-Baltistan have gathered wild thyme, sea buckthorn, rare roots and apricots for generations. These are the foods and remedies of our valleys.",
-      "We buy directly from them, pay fairly, and pack every batch at our unit on Khaplu Road. Nothing is added, and nothing is hidden on the label.",
+      "We buy directly from them, pay fairly, and pack every order at our store in Rawalpindi. Nothing is added, and nothing is hidden on the label.",
     ],
   },
   sourcing: {
@@ -50,8 +50,8 @@ export const aboutContent = {
         background: "#ffffff",
       },
       {
-        title: "Packed at source",
-        text: "Sealed on Khaplu Road and sent to your door across Pakistan.",
+        title: "Packed and sent",
+        text: "Sealed at our Rawalpindi store and sent to your door across Pakistan.",
         image: images.about.stepPacked,
         background: "#d1ae6c",
       },
@@ -68,8 +68,8 @@ export const aboutContent = {
       },
       {
         name: "Ghanche and Khaplu",
-        text: "Home to our packing unit and riverside sea buckthorn.",
-        tags: ["Sea buckthorn", "Walnuts", "Packing unit"],
+        text: "Riverside sea buckthorn and walnut orchards.",
+        tags: ["Sea buckthorn", "Walnuts"],
       },
       {
         name: "High Gilgit-Baltistan",

@@ -39,7 +39,7 @@ export const siteConfig = {
   titleDefault: "Natural Himalayan Products from Hunza | North Nectar",
   titleTemplate: "%s | North Nectar",
   description:
-    "Hand-picked sea buckthorn berries, wild thyme (tumuro) tea and more from Hunza and Gilgit-Baltistan, packed at source. Cash on delivery across Pakistan.",
+    "Hand-picked sea buckthorn berries, wild thyme (tumuro) tea and more from Hunza and Gilgit-Baltistan, sourced direct from local families. Cash on delivery across Pakistan.",
   keywords: [
     "Himalayan products",
     "Hunza",
@@ -84,12 +84,13 @@ export const siteConfig = {
     },
   },
   address: {
-    street: "Kharfaq Village, Khaplu Road",
-    locality: "Khaplu",
-    district: "District Ghanche",
-    region: "Gilgit-Baltistan",
+    street:
+      "House No. 252, Street No. 13F, Service Road, near Transformer Chowk Bus Stop, Kurri Road, Sadiqabad",
+    locality: "Rawalpindi",
+    region: "Punjab",
     country: "PK",
-    display: "Kharfaq Village, Khaplu Road, District Ghanche, Gilgit-Baltistan",
+    display:
+      "House No. 252, Street No. 13F, Service Road, near Transformer Chowk Bus Stop, Kurri Road, Sadiqabad, Rawalpindi, Punjab",
   },
   social,
 } as const;

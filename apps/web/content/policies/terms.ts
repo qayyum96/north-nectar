@@ -11,13 +11,13 @@ export const termsAndConditions: PolicyDocument = {
   metaDescription:
     "The terms that apply when you use the North Nectar website and buy our natural Himalayan products.",
   status: "final",
-  lastUpdated: "2026-11-24",
+  lastUpdated: "2026-12-05",
   intro: `These terms apply when you use ${siteConfig.domain} and buy from ${siteConfig.name}. By placing an order you agree to them, so please read them carefully.`,
   sections: [
     {
       heading: "About us",
       paragraphs: [
-        `${siteConfig.name} sells natural products from Gilgit-Baltistan, packed at our unit at ${address.display}.`,
+        `${siteConfig.name} sells natural products from Gilgit-Baltistan, packed at our store at ${address.display}.`,
       ],
     },
     {

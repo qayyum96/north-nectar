@@ -100,7 +100,7 @@ const searchAction = {
   "query-input": "required name=search_term_string",
 } as SearchAction;
 
-/** For the contact page: the packing unit in Khaplu, with opening hours. */
+/** For the contact page: the store in Rawalpindi, with opening hours. */
 export function localBusinessJsonLd(): WithContext<LocalBusiness> {
   const { openingHours } = siteConfig.contact;
   return {

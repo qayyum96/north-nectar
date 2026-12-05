@@ -148,7 +148,7 @@ export default async function BlogPostPage({ params }: Props) {
                 From the mountains to your door
               </h2>
               <p className="m-0 text-[15px] leading-[1.6] text-[#c9d3c4]">
-                Natural foods from Gilgit-Baltistan, packed at source. Cash on delivery across
+                Natural foods from Gilgit-Baltistan, sourced direct. Cash on delivery across
                 Pakistan.
               </p>
               <Link

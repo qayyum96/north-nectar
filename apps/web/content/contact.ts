@@ -59,7 +59,7 @@ export const contactContent = {
         href: `tel:${contact.phoneE164}`,
       },
       { label: "Email", value: contact.email, href: `mailto:${contact.email}` },
-      { label: "Packing unit", value: address.display },
+      { label: "Our store", value: address.display },
       { label: "Hours", value: contact.hours },
     ],
     cta: "Chat on WhatsApp",
@@ -82,8 +82,7 @@ export const contactContent = {
       },
       {
         question: "Are your products really 100% natural?",
-        answer:
-          "Yes. Nothing is added. Each pouch contains only the plant, dried and packed at source.",
+        answer: "Yes. Nothing is added. Each pouch contains only the plant, naturally dried.",
       },
       {
         question: "How should I store dried berries and herbs?",

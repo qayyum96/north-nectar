@@ -13,7 +13,7 @@ export const homeContent = {
       productSlug: "hunza-wild-thyme-tea",
     },
     eyebrow: "North Nectar · Himalayan botanicals & natural ingredients",
-    lead: "Sea buckthorn, wild thyme tea and more from Gilgit-Baltistan. Gathered by hand, naturally dried and packed at source, then delivered to your door anywhere in Pakistan.",
+    lead: "Sea buckthorn, wild thyme tea and more from Gilgit-Baltistan. Gathered by hand, naturally dried and sourced direct from the valleys, then delivered to your door anywhere in Pakistan.",
     primaryCta: { label: "Shop the harvest", href: "/shop" },
     secondaryCta: { label: "Our story", href: "/about" },
     socialProof: "Loved across Pakistan",
@@ -48,7 +48,7 @@ export const homeContent = {
     "Himalayan sourcing",
     "Hand-picked",
     "No additives",
-    "Packed at source",
+    "Sourced direct",
     "Cash on delivery",
   ],
 
@@ -102,7 +102,7 @@ export const homeContent = {
   origin: {
     watermark: "Our origin",
     title: "From the valleys of Gilgit-Baltistan",
-    text: "Every herb, root and fruit comes from families in Hunza and Ghanche who have gathered them for generations. We pack at source so nothing is lost on the way to you.",
+    text: "Every herb, root and fruit comes from families in Hunza and Ghanche who have gathered them for generations. We buy direct from them and pack every order fresh at our store in Rawalpindi.",
     features: [
       {
         title: "Himalayan sourcing",

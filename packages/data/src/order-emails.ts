@@ -136,7 +136,7 @@ function layout(preheader: string, body: string): string {
 <tr><td style="padding:28px">${body}</td></tr>
 <tr><td style="padding:18px 28px;border-top:1px solid ${C.line};font-size:12px;line-height:18px;color:${C.muted}">
 Questions? Reply to this email or WhatsApp <a href="${WHATSAPP_URL}" style="color:${C.green}">${WHATSAPP}</a> (Monday to Saturday, 10am to 6pm).<br>
-North Nectar · Khaplu, Gilgit-Baltistan · <a href="${SITE}" style="color:${C.green}">northnectar.com</a></td></tr>
+North Nectar · Sadiqabad, Rawalpindi · <a href="${SITE}" style="color:${C.green}">northnectar.com</a></td></tr>
 </table></td></tr></table></body></html>`;
 }
 
@@ -213,7 +213,7 @@ export function orderReceivedEmail(o: EmailOrder, pay: PaymentInfo = {}): Mail {
       `Thank you for your order ${o.number}. Total ${rs(o.total)}.`,
       h1(`Thank you, ${esc(first(o.name))}!`) +
         p(
-          `We have received your order <strong>${esc(o.number)}</strong>. We will call or WhatsApp you to confirm it, then send it from Khaplu.`,
+          `We have received your order <strong>${esc(o.number)}</strong>. We will call or WhatsApp you to confirm it, then send it from our store in Rawalpindi.`,
         ) +
         note.html +
         itemsTable(o) +
