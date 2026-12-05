@@ -114,6 +114,23 @@ export const images = {
       468,
       "Himalayan Shilajit Resin jar",
     ),
+    /** The logo's sun and mountains, cropped and tinted, behind the hero products. */
+    heroEmblem: img("/images/hero/hero-emblem.svg", 1110, 560, ""),
+    /** Hero product cut-outs (transparent, trimmed and centred on 800x800 so they share a scale). */
+    heroProducts: [
+      img(
+        "/images/hero/hero-sea-buckthorn.webp",
+        800,
+        800,
+        "Himalayan Sea Buckthorn dried berries",
+      ),
+      img("/images/hero/hero-shilajit.webp", 800, 800, "Himalayan Shilajit Resin jar"),
+      img("/images/hero/hero-walnut-kilao.webp", 800, 800, "Walnut Kilao"),
+      img("/images/hero/hero-walnut-kernels.webp", 800, 800, "Walnut Kernels, jumbo grade"),
+      img("/images/hero/hero-salab-panja.webp", 800, 800, "Salab Panja roots"),
+      img("/images/hero/hero-sanghuang.webp", 800, 800, "Wild Sanghuang mushroom"),
+      img("/images/hero/hero-ephedra.webp", 800, 800, "Ephedra (Somakalpa)"),
+    ],
   },
   /** /about (Our story). Currently reuse home and product photos; replace with sourcing photos. */
   about: {

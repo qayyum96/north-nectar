@@ -5,6 +5,7 @@ import type { CSSProperties } from "react";
 import { homeContent } from "@/content/home";
 import { images } from "@/lib/images";
 import { productPath } from "@/lib/routes";
+import { HeroProductColumn } from "./hero-product-column";
 
 /*
  * Values below are taken 1:1 from the mockup. Base classes = mockup mobile (390px), `md:` = mockup
@@ -12,15 +13,6 @@ import { productPath } from "@/lib/routes";
  */
 
 const delay = (ms: number): CSSProperties => ({ animationDelay: `${ms}ms` });
-
-/** Leaves floating top-right, with pointer parallax (data-ptr) and a CSS float. */
-const LEAVES = [
-  { img: images.decor.leaf3, left: "34%", top: "0%", width: "46%", rot: -28 },
-  { img: images.decor.leaf2, left: "54%", top: "24%", width: "26%", rot: 18 },
-  { img: images.decor.leaf1, left: "22%", top: "28%", width: "22%", rot: -14 },
-  { img: images.decor.leaf3, left: "50%", top: "62%", width: "48%", rot: 12 },
-  { img: images.decor.leaf1, left: "6%", top: "74%", width: "16%", rot: -150 },
-] as const;
 
 export function HomeHero({
   announcementProduct,
@@ -35,41 +27,8 @@ export function HomeHero({
     <section
       aria-labelledby="home-hero-title"
       data-ptr-root
-      className="relative overflow-hidden bg-[#faf7f0]"
+      className="relative isolate overflow-hidden bg-[#faf7f0]"
     >
-      <div
-        aria-hidden="true"
-        data-ptr="-26"
-        className="pointer-events-none absolute top-[10px] -right-10 h-[200px] w-[170px] md:top-5 md:right-0 md:h-[360px] md:w-[300px]"
-      >
-        {LEAVES.map((leaf, i) => (
-          <span
-            key={i}
-            className="absolute block"
-            style={{
-              left: leaf.left,
-              top: leaf.top,
-              width: leaf.width,
-              transform: `rotate(${leaf.rot}deg)`,
-            }}
-          >
-            <Image
-              src={leaf.img.src}
-              width={leaf.img.width}
-              height={leaf.img.height}
-              alt=""
-              sizes="150px"
-              loading="eager"
-              className="h-auto w-full animate-leaf-float drop-shadow-[0_14px_16px_rgba(30,60,20,0.22)]"
-              style={{
-                animationDuration: `${3.2 + (i % 5) * 0.7}s`,
-                animationDelay: `${-i * 0.6}s`,
-              }}
-            />
-          </span>
-        ))}
-      </div>
-
       <div className="relative mx-auto flex max-w-site flex-col gap-4 px-4 pt-7 pb-9 md:gap-[22px] md:px-8 md:py-14">
         {announcementProduct ? (
           <Link
@@ -177,6 +136,8 @@ export function HomeHero({
             </p>
           </div>
         </div>
+
+        <HeroProductColumn cutouts={images.home.heroProducts} />
       </div>
     </section>
   );
