@@ -7,6 +7,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Breadcrumbs } from "@/components/layout/breadcrumbs";
+import { getDefaultVariant } from "@northnectar/data/utils";
+import { TrackViewItem } from "@/components/analytics/trackers";
 import { JsonLd } from "@/components/seo/json-ld";
 import { productContent, productDelivery, productShippingReturns } from "@/content/product";
 import { ProductDetailsTabs } from "@/features/products/detail/product-details-tabs";
@@ -97,6 +99,7 @@ export default async function ProductPage({ params }: Props) {
   const category = categories.find((c) => c.id === product.categoryId) ?? null;
   const totalStock = product.variants.reduce((sum, v) => sum + v.stock, 0);
   const purchasable = toPurchasable(product);
+  const firstVariant = product.purchaseMode === "retail" ? getDefaultVariant(product) : undefined;
 
   const crumbs = [
     { name: "Shop", path: "/shop" },
@@ -114,6 +117,17 @@ export default async function ProductPage({ params }: Props) {
   return (
     <>
       <JsonLd data={productJsonLd(product, category, shippingFacts(settings))} />
+      {firstVariant ? (
+        <TrackViewItem
+          item={{
+            id: firstVariant.sku,
+            name: product.name,
+            price: firstVariant.price,
+            quantity: 1,
+            variant: firstVariant.label,
+          }}
+        />
+      ) : null}
 
       <section className="px-4 pt-[18px] pb-10 md:px-8 md:pt-7 md:pb-[72px]">
         <div className="mx-auto flex max-w-[1320px] flex-col gap-[22px]">

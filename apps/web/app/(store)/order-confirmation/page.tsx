@@ -2,6 +2,7 @@ import { cn, formatPkr } from "@northnectar/ui";
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { TrackPurchase } from "@/components/analytics/trackers";
 import { FloatingLeaf } from "@/components/decor/floating-leaf";
 import { confirmationContent } from "@/content/checkout";
 import type { PaymentSettings } from "@northnectar/data/commerce-settings";
@@ -36,7 +37,21 @@ export default async function OrderConfirmationPage() {
   return (
     <>
       <Hero order={order} />
-      {order ? <OrderDetails order={order} bank={settings.payments.bank_transfer} /> : <Missing />}
+      {order ? (
+        <>
+          <TrackPurchase
+            order={{
+              number: order.number,
+              total: order.totals.total,
+              delivery: order.totals.delivery,
+              lines: order.lines,
+            }}
+          />
+          <OrderDetails order={order} bank={settings.payments.bank_transfer} />
+        </>
+      ) : (
+        <Missing />
+      )}
     </>
   );
 }

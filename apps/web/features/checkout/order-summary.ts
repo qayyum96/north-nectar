@@ -22,6 +22,8 @@ export const placedOrderSchema = z.object({
   lines: z
     .array(
       z.object({
+        /** Variant SKU, the same id as the product feed (ad platforms match purchases on it). */
+        sku: z.string().max(60).optional(),
         name: z.string().max(120),
         label: z.string().max(40),
         quantity: z.number().int(),

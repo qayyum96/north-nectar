@@ -1,6 +1,7 @@
 import type { CartLine } from "@northnectar/types";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { trackAddToCart } from "@/lib/analytics/track";
 import { commerceConfig } from "@/lib/constants/commerce";
 import type { VariantCatalog } from "@/lib/commerce/variant-catalog";
 
@@ -42,7 +43,8 @@ export const useCartStore = create<CartState>()(
       hasHydrated: false,
       discountCode: null,
       notice: null,
-      addItem: (line, quantity = 1) =>
+      addItem: (line, quantity = 1) => {
+        trackAddToCart(line.variantId, quantity);
         set((state) => {
           const existing = state.lines.find((l) => l.variantId === line.variantId);
           const lines = existing
@@ -53,7 +55,8 @@ export const useCartStore = create<CartState>()(
               )
             : [...state.lines, { ...line, quantity: clampQty(quantity) }];
           return { lines };
-        }),
+        });
+      },
       setQuantity: (variantId, quantity) =>
         set((state) => ({
           lines: state.lines.map((l) =>

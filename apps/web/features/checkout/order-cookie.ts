@@ -48,6 +48,7 @@ interface OrderRow {
   payment_fee: number;
   total: number;
   order_lines: {
+    sku: string;
     name: string;
     variant_label: string;
     quantity: number;
@@ -72,7 +73,7 @@ export async function readLastOrder(): Promise<PlacedOrder | null> {
   const { data, error } = await supabaseService()
     .from("orders")
     .select(
-      "number, created_at, email, phone, whatsapp_updates, shipping_address, delivery_method_id, delivery_label, payment_method_id, payment_label, payment_details, subtotal, discount, delivery_fee, payment_fee, total, order_lines(name, variant_label, quantity, line_total, image)",
+      "number, created_at, email, phone, whatsapp_updates, shipping_address, delivery_method_id, delivery_label, payment_method_id, payment_label, payment_details, subtotal, discount, delivery_fee, payment_fee, total, order_lines(sku, name, variant_label, quantity, line_total, image)",
     )
     .eq("number", ref.number)
     .eq("access_token", ref.token)
@@ -106,6 +107,7 @@ export async function readLastOrder(): Promise<PlacedOrder | null> {
     paymentLabel: data.payment_label,
     ...(data.payment_details?.walletLabel ? { walletLabel: data.payment_details.walletLabel } : {}),
     lines: data.order_lines.map((l) => ({
+      sku: l.sku,
       name: l.name,
       label: l.variant_label,
       quantity: l.quantity,

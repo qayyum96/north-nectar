@@ -11,7 +11,7 @@ export const privacyPolicy: PolicyDocument = {
   metaDescription:
     "How North Nectar collects, uses and protects your personal information when you shop with us or contact us.",
   status: "final",
-  lastUpdated: "2026-11-24",
+  lastUpdated: "2026-12-05",
   intro: `This policy explains what personal information ${siteConfig.name} ("we") collects when you visit ${siteConfig.domain}, place an order or contact us, and how we use and protect it.`,
   sections: [
     {
@@ -29,6 +29,7 @@ export const privacyPolicy: PolicyDocument = {
       list: [
         "To process, deliver and support your orders, including calling or messaging you to confirm cash on delivery orders.",
         "To send order updates by email, SMS or WhatsApp.",
+        "To let you sign in to your account with a one-time code sent to your email (or with Google) and see your orders. We never ask for a password.",
         "To reply to your questions and wholesale enquiries.",
         "To send our newsletter, only if you subscribe. You can unsubscribe at any time.",
         "To prevent fraud and meet our legal and tax obligations.",
@@ -38,13 +39,15 @@ export const privacyPolicy: PolicyDocument = {
       heading: "Who we share it with",
       paragraphs: [
         "We share only what is needed with the companies that help us run the store: courier partners (to deliver your parcel), banks and mobile wallet providers (to process payments and refunds), and our website, email and hosting providers. We never sell your personal information.",
+        "To measure how people find us and which of our ads work, our website uses tools from Meta (Facebook and Instagram), Google and TikTok. They receive information about your visit, such as the pages and products you view, what you add to your cart and the value of an order, together with technical data like your device and IP address. We do not send them your name, phone number, email or address. Each of these companies uses this information under its own privacy policy.",
         "We may disclose information if required by the laws of Pakistan or by a lawful request from the authorities.",
       ],
     },
     {
       heading: "Cookies and local storage",
       paragraphs: [
-        "Your cart and wishlist are saved in your own browser so they are still there when you come back. After checkout, a short-lived cookie lets us show your order confirmation. These are essential for the store to work. If we add analytics in future, we will update this policy first.",
+        "Your cart, wishlist and delivery city are saved in your own browser so they are still there when you come back. After checkout, a short-lived cookie lets us show your order confirmation, and if you sign in, a cookie keeps you signed in. These are essential for the store to work.",
+        'We also use analytics and advertising cookies from Meta, Google and TikTok to count visits and measure our ads (see "Who we share it with"). When you first visit, a notice lets you decline them. If you decline, these tools stop collecting and are not loaded again on your later visits. To change your choice, clear this site’s data in your browser and choose again.',
       ],
     },
     {

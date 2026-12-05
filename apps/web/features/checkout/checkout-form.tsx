@@ -6,13 +6,14 @@ import { AlertCircleIcon, ChevronDownIcon, cn, formatPkr } from "@northnectar/ui
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useForm, useWatch, type UseFormRegisterReturn } from "react-hook-form";
 import { CITIES, PROVINCES, checkoutContent } from "@/content/checkout";
 import { CartBagIcon } from "@/features/cart/cart-bag-icon";
 import { useCartStore } from "@/features/cart/store";
 import { useCartTotals } from "@/features/cart/use-cart-totals";
 import { useDeliveryLocation } from "@/features/delivery/location-store";
+import { trackBeginCheckout } from "@/lib/analytics/track";
 import {
   deliveryOptions,
   enabledWallets,
@@ -99,6 +100,14 @@ export function CheckoutForm() {
   });
   const walletLabel =
     wallets.find((w) => w.id === walletId)?.label ?? wallets[0]?.label ?? "JazzCash";
+
+  // Ad measurement: begin_checkout / InitiateCheckout once per visit to checkout.
+  const checkoutTracked = useRef(false);
+  useEffect(() => {
+    if (!hasHydrated || placed || checkoutTracked.current || lines.length === 0) return;
+    checkoutTracked.current = true;
+    trackBeginCheckout(lines, totals.total);
+  }, [hasHydrated, placed, lines, totals.total]);
 
   const err = (field: CheckoutField) => errors[field]?.message;
   const errorCount = Object.keys(errors).length;

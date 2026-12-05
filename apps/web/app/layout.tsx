@@ -4,6 +4,9 @@ import type { ReactNode } from "react";
 import { JsonLd } from "@/components/seo/json-ld";
 import { CartDrawerLazy } from "@/features/cart/cart-drawer-lazy";
 import { CartProvider } from "@/features/cart/cart-provider";
+import { Analytics } from "@/components/analytics/analytics";
+import { ConsentBanner } from "@/components/analytics/consent-banner";
+import { TrackingBootstrap } from "@/components/analytics/tracking-bootstrap";
 import { CommerceSettingsProvider } from "@/features/cart/commerce-settings";
 import { getCommerceSettings } from "@/lib/commerce/settings";
 import { getVariantCatalog } from "@/lib/commerce/get-variant-catalog";
@@ -80,11 +83,14 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html lang={siteConfig.locale} className={`${figtree.variable} ${oswald.variable}`}>
       <body>
+        <TrackingBootstrap />
         <CommerceSettingsProvider value={commerceSettings}>
           {children}
           <CartDrawerLazy quickLinks={quickLinks} suggestions={suggestions} />
         </CommerceSettingsProvider>
         <CartProvider catalog={variantCatalog} />
+        <Analytics catalog={variantCatalog} />
+        <ConsentBanner />
         <JsonLd data={graphJsonLd(organizationJsonLd(), websiteJsonLd())} />
       </body>
     </html>
