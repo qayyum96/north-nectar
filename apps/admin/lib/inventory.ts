@@ -183,8 +183,18 @@ export async function loadSuppliers(): Promise<SupplierSummary[]> {
 export interface PurchaseLine {
   id: string;
   variant_id: string | null;
+  /** catalogue: a size from the catalogue (adds to stock). custom: anything else. */
+  item_type: "catalogue" | "custom";
+  /** Catalogue: "Product · size". Custom: the item name. */
   description: string;
+  /** Size or packaging ("1kg", "40g jar"); for catalogue lines, the size label. */
+  size: string | null;
+  /** Custom lines: jar, kg, box… */
+  unit: string | null;
+  /** Custom lines: goods kept as inventory (true) or an expense (false). */
+  add_to_inventory: boolean;
   detail: string | null;
+  /** Whole units for catalogue lines; custom lines may have decimals. */
   quantity: number;
   unit_cost: number;
   line_total: number;
@@ -201,6 +211,10 @@ export interface PurchaseRow {
   delivery_cost: number;
   total: number;
   amount_paid: number;
+  /** Worked out by the database from the amounts. */
+  payment_status: "paid" | "partly_paid" | "unpaid";
+  outstanding: number;
+  /** The payment method only (Cash, Bank transfer…). */
   paid_by: string | null;
   notes: string;
   bill_path: string | null;
@@ -270,7 +284,7 @@ export function filterPurchases(rows: PurchaseRow[], f: PurchaseFilters) {
     if (f.pay === "unpaid" && state !== "unpaid") return false;
     if (f.q) {
       const hay =
-        `${p.number} ${p.reference ?? ""} ${p.supplier?.name ?? ""} ${p.lines.map((l) => l.description).join(" ")}`.toLowerCase();
+        `${p.number} ${p.reference ?? ""} ${p.supplier?.name ?? ""} ${p.lines.map((l) => `${l.description} ${l.size ?? ""}`).join(" ")}`.toLowerCase();
       if (!hay.includes(f.q)) return false;
     }
     return true;
@@ -294,10 +308,14 @@ export async function loadPurchase(id: string): Promise<PurchaseRow | null> {
 }
 
 /** Item line for the purchases table: "Sea Buckthorn Berries" + "250g × 120 · 500g × 40". */
-export function purchaseItems(p: PurchaseRow): { title: string; sub: string } {
-  if (p.lines.length === 0) return { title: "No items", sub: "" };
+export function purchaseItems(p: PurchaseRow): { title: string; sub: string; custom: number } {
+  if (p.lines.length === 0) return { title: "No items", sub: "", custom: 0 };
   const products = [
-    ...new Set(p.lines.map((l) => (l.variant_id ? l.description.split(" · ")[0]! : l.description))),
+    ...new Set(
+      p.lines.map((l) =>
+        l.item_type === "catalogue" ? l.description.split(" · ")[0]! : l.description,
+      ),
+    ),
   ];
   const title =
     products.length === 1
@@ -305,13 +323,14 @@ export function purchaseItems(p: PurchaseRow): { title: string; sub: string } {
       : `${shortProduct(products[0]!)} and ${products.length - 1} more`;
   const sub = p.lines
     .map((l) => {
-      if (l.variant_id)
-        return `${l.description.split(" · ")[1] ?? ""} × ${l.quantity.toLocaleString("en-US")}`;
-      return l.detail ?? "";
+      if (l.item_type === "catalogue")
+        return `${l.size ?? l.description.split(" · ")[1] ?? ""} × ${l.quantity.toLocaleString("en-US")}`;
+      const size = l.size ? `${l.size} ` : "";
+      return `${size}× ${l.quantity.toLocaleString("en-US", { maximumFractionDigits: 3 })}`;
     })
     .filter(Boolean)
     .join(" · ");
-  return { title, sub };
+  return { title, sub, custom: p.lines.filter((l) => l.item_type === "custom").length };
 }
 
 export function costRange(p: PurchaseRow): string {

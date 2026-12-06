@@ -5,22 +5,28 @@ import { z } from "zod";
 import { requireStaff } from "@/lib/auth";
 import { loadProduct } from "@/lib/catalogue";
 import { slugify } from "@/lib/catalogue-shared";
-import type { CatalogSize } from "@/lib/import-kinds";
+import { fetchAll } from "@/lib/fetch-all";
+import type { ImportContext } from "@/lib/import-kinds";
 import { loadStock } from "@/lib/inventory";
+import { PAYMENT_METHODS } from "@/lib/purchase-items";
 import { revalidateStorefront } from "@/lib/revalidate";
 import { createClient } from "@/lib/supabase/server";
 
-/** Sizes and categories the wizard matches against. */
-export async function importContext(): Promise<{
-  sizes: CatalogSize[];
-  categories: string[];
-  today: string;
-}> {
+/** Sizes, categories and recorded bills the wizard checks rows against. */
+export async function importContext(): Promise<ImportContext> {
   await requireStaff(["owner", "manager"]);
   const supabase = await createClient();
-  const [stock, cats] = await Promise.all([
+  const [stock, cats, bills] = await Promise.all([
     loadStock(supabase),
     supabase.from("categories").select("name").order("name"),
+    fetchAll<{ number: string; reference: string | null; supplier: { name: string } | null }>(
+      (a, b) =>
+        supabase
+          .from("purchases")
+          .select("number, reference, supplier:suppliers(name)")
+          .order("id")
+          .range(a, b),
+    ).catch(() => []),
   ]);
   return {
     sizes: stock.map((r) => ({
@@ -31,21 +37,43 @@ export async function importContext(): Promise<{
       label: r.label,
     })),
     categories: ((cats.data ?? []) as { name: string }[]).map((c) => c.name),
+    purchases: bills.map((p) => ({
+      number: p.number,
+      reference: p.reference,
+      supplier: p.supplier?.name ?? "",
+    })),
     today: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date()),
   };
 }
 
-const purchaseRow = z.object({
-  row: z.number(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  supplier: z.string().min(1).max(80),
-  variantId: z.string().min(1),
-  quantity: z.number().int().positive(),
-  unitCost: z.number().int().min(0),
-  paid: z.number().int().min(0),
-  reference: z.string().max(60),
-  notes: z.string().max(500),
-});
+const purchaseRow = z
+  .object({
+    row: z.number(),
+    group: z.string().max(400),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    supplier: z.string().trim().min(1).max(80),
+    reference: z.string().max(60),
+    notes: z.string().max(500),
+    itemType: z.enum(["catalogue", "custom"]),
+    variantId: z.string().min(1).max(80).nullable(),
+    name: z.string().trim().max(160),
+    size: z.string().trim().max(60),
+    unit: z.string().trim().max(20),
+    inventory: z.boolean(),
+    quantity: z
+      .number()
+      .positive()
+      .max(10_000_000)
+      .refine((q) => Math.abs(q * 1000 - Math.round(q * 1000)) < 1e-6),
+    unitCost: z.number().int().min(0).max(100_000_000),
+    amountPaid: z.number().int().min(0),
+    method: z.union([z.enum(PAYMENT_METHODS), z.literal("")]),
+  })
+  .refine((r) =>
+    r.itemType === "catalogue"
+      ? r.variantId !== null && Number.isInteger(r.quantity)
+      : r.variantId === null && r.name.length > 0 && (!r.inventory || r.size.length > 0),
+  );
 const movementRow = z.object({
   row: z.number(),
   variantId: z.string().min(1),
@@ -110,11 +138,11 @@ export async function runImport(raw: ImportInput): Promise<ImportResult> {
   try {
     if (v.kind === "purchases") {
       const rows = z.array(purchaseRow).parse(v.rows);
-      // Suppliers by name (created when new).
+      // Suppliers by name (created when new, then reused by later purchases and imports).
       const { data: existing } = await supabase.from("suppliers").select("id, name");
       const byName = new Map(
         ((existing ?? []) as { id: string; name: string }[]).map((s) => [
-          s.name.toLowerCase(),
+          s.name.trim().toLowerCase(),
           s.id,
         ]),
       );
@@ -127,37 +155,86 @@ export async function runImport(raw: ImportInput): Promise<ImportResult> {
           .single<{ id: string }>();
         if (data) byName.set(name.toLowerCase(), data.id);
       }
-      // One purchase per supplier, date and bill number.
+      // Bills already recorded (checked again here: the file may have been imported meanwhile).
+      const { data: bills } = await supabase
+        .from("purchases")
+        .select("number, supplier_id, reference")
+        .not("reference", "is", null);
+      const recorded = new Map(
+        ((bills ?? []) as { number: string; supplier_id: string | null; reference: string }[]).map(
+          (b) => [`${b.supplier_id}|${b.reference.toLowerCase()}`, b.number],
+        ),
+      );
+      // One purchase per group (purchase no., date, supplier and bill).
       const groups = new Map<string, typeof rows>();
-      for (const r of rows) {
-        const k = `${r.date}|${r.supplier.toLowerCase()}|${r.reference}`;
-        groups.set(k, [...(groups.get(k) ?? []), r]);
-      }
+      for (const r of rows) groups.set(r.group, [...(groups.get(r.group) ?? []), r]);
+      let purchases = 0;
       let units = 0;
+      let custom = 0;
       for (const g of groups.values()) {
         const first = g[0]!;
-        const { error } = await supabase.rpc("admin_record_purchase", {
+        const supplierId = byName.get(first.supplier.toLowerCase());
+        const fail = (message: string) => g.forEach((r) => errors.push({ row: r.row, message }));
+        if (!supplierId) {
+          fail("The supplier couldn't be saved");
+          continue;
+        }
+        const already = first.reference
+          ? recorded.get(`${supplierId}|${first.reference.toLowerCase()}`)
+          : undefined;
+        if (already) {
+          fail(`Bill ${first.reference} is already recorded as ${already}`);
+          continue;
+        }
+        const { data: saved, error } = await supabase.rpc("admin_record_purchase", {
           p: {
-            supplier_id: byName.get(first.supplier.toLowerCase()),
+            supplier_id: supplierId,
             purchase_date: first.date,
             reference: first.reference,
-            amount_paid: g.reduce((s, r) => s + r.paid, 0),
+            amount_paid: first.amountPaid,
+            paid_by: first.amountPaid > 0 ? first.method : "",
             notes: [...new Set(g.map((r) => r.notes).filter(Boolean))].join("; "),
             import_id: imp.id,
-            lines: g.map((r) => ({
-              variant_id: r.variantId,
-              quantity: r.quantity,
-              unit_cost: r.unitCost,
-            })),
+            lines: g.map((r) =>
+              r.itemType === "catalogue"
+                ? {
+                    item_type: "catalogue",
+                    variant_id: r.variantId,
+                    quantity: r.quantity,
+                    unit_cost: r.unitCost,
+                  }
+                : {
+                    item_type: "custom",
+                    variant_id: null,
+                    description: r.name,
+                    size: r.size,
+                    unit: r.unit,
+                    add_to_inventory: r.inventory,
+                    quantity: r.quantity,
+                    unit_cost: r.unitCost,
+                  },
+            ),
           },
         });
-        if (error) g.forEach((r) => errors.push({ row: r.row, message: "Couldn't be saved" }));
-        else {
+        if (error) {
+          console.error("[import] purchase", error.message);
+          fail("Couldn't be saved");
+        } else {
+          purchases++;
           imported += g.length;
-          units += g.reduce((s, r) => s + r.quantity, 0);
+          units += g.filter((r) => r.itemType === "catalogue").reduce((s, r) => s + r.quantity, 0);
+          custom += g.filter((r) => r.itemType === "custom").length;
+          if (first.reference)
+            recorded.set(
+              `${supplierId}|${first.reference.toLowerCase()}`,
+              (saved as { purchase_number: string }[] | null)?.[0]?.purchase_number ??
+                "a purchase in this file",
+            );
         }
       }
-      summary = `${groups.size} purchases · ${units.toLocaleString("en-US")} units added`;
+      summary =
+        `${purchases} ${purchases === 1 ? "purchase" : "purchases"} · ${units.toLocaleString("en-US")} units added` +
+        (custom ? ` · ${custom} custom ${custom === 1 ? "item" : "items"}` : "");
     } else if (v.kind === "movements") {
       const rows = z.array(movementRow).parse(v.rows);
       for (const r of rows) {

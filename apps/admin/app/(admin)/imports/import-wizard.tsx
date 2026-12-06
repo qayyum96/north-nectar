@@ -8,11 +8,12 @@ import { Icon } from "@/components/icon";
 import { useToast } from "@/components/toast";
 import { buttonStyles } from "@/components/ui";
 import {
-  type CatalogSize,
   FIELDS,
+  type ImportContext,
   type ImportKind,
   KIND_LABEL,
   TEMPLATES,
+  type UnknownItems,
   type ValidationResult,
   autoMap,
   validateRows,
@@ -31,10 +32,11 @@ function Wizard({ initialKind, onClose }: { initialKind: ImportKind; onClose: ()
   const [mapping, setMapping] = useState<string[]>([]);
   const [result, setResult] = useState<ValidationResult | null>(null);
   const [skip, setSkip] = useState(true);
+  const [unknownItems, setUnknownItems] = useState<UnknownItems>("error");
   const [reading, setReading] = useState(false);
   const [over, setOver] = useState(false);
   const [pending, start] = useTransition();
-  const ctx = useRef<{ sizes: CatalogSize[]; categories: string[]; today: string } | null>(null);
+  const ctx = useRef<ImportContext | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const toast = useToast();
   const router = useRouter();
@@ -58,7 +60,7 @@ function Wizard({ initialKind, onClose }: { initialKind: ImportKind; onClose: ()
     start(async () => {
       if (!sheet) return;
       ctx.current ??= await importContext();
-      setResult(validateRows(kind, sheet, mapping, ctx.current));
+      setResult(validateRows(kind, sheet, mapping, ctx.current, { unknownItems }));
       setStep(2);
     });
 
@@ -337,6 +339,38 @@ function Wizard({ initialKind, onClose }: { initialKind: ImportKind; onClose: ()
               );
             })}
           </div>
+          {kind === "purchases" ? (
+            <fieldset className="m-0 flex flex-col gap-2 rounded-[12px] border-0 bg-[#f7f6f3] p-3">
+              <legend className="float-left mb-1 p-0 text-[14px] font-semibold">
+                Items that aren&apos;t in the catalogue
+              </legend>
+              <span className="text-admin-muted clear-both text-[14px]">
+                Catalogue items are matched by SKU or exact product name and size, and add to stock.
+                Rows marked Custom or Expense in an Item type column are always custom.
+              </span>
+              {(
+                [
+                  ["error", "Show them as errors, so I can check them"],
+                  ["inventory", "Record them as custom items, added to inventory (goods)"],
+                  ["expense", "Record them as custom items, as expenses (cargo, packaging…)"],
+                ] as const
+              ).map(([value, label]) => (
+                <label key={value} className="flex cursor-pointer items-center gap-2 text-[14px]">
+                  <input
+                    type="radio"
+                    name="imp-unknown"
+                    checked={unknownItems === value}
+                    onChange={() => setUnknownItems(value)}
+                    className="accent-forest-600"
+                  />
+                  {label}
+                </label>
+              ))}
+              <span className="text-admin-muted text-[14px]">
+                Custom items never change stock and never create a product on the website.
+              </span>
+            </fieldset>
+          ) : null}
           {missing.length || movementsNeedOne ? (
             <p className="m-0 text-[14px] text-[#b42318]">
               {movementsNeedOne ? "Choose a column for the quantity change or the new count. " : ""}

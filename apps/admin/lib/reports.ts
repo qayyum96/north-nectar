@@ -36,7 +36,14 @@ interface PurchaseRow {
   purchase_date: string;
   supplier_id: string | null;
   supplier: { name: string } | null;
-  lines: { variant_id: string | null; quantity: number; line_total: number }[];
+  delivery_cost: number;
+  lines: {
+    variant_id: string | null;
+    item_type: "catalogue" | "custom";
+    add_to_inventory: boolean;
+    quantity: number;
+    line_total: number;
+  }[];
 }
 
 export interface Week {
@@ -86,7 +93,7 @@ export async function loadReports(range: DashboardRange, now = new Date()) {
       supabase
         .from("purchases")
         .select(
-          "total, amount_paid, purchase_date, supplier_id, supplier:suppliers(name), lines:purchase_lines(variant_id, quantity, line_total)",
+          "total, amount_paid, delivery_cost, purchase_date, supplier_id, supplier:suppliers(name), lines:purchase_lines(variant_id, item_type, add_to_inventory, quantity, line_total)",
         )
         .gte("purchase_date", dayKey(from))
         .order("id")
@@ -193,8 +200,18 @@ export async function loadReports(range: DashboardRange, now = new Date()) {
 
   // ---- Purchases
   const pTotal = curP.reduce((s, p) => s + p.total, 0);
+  // Catalogue sizes only: custom items (honey from a new supplier, cargo…) aren't units of stock.
   const productLines = (list: PurchaseRow[]) =>
-    list.flatMap((p) => p.lines.filter((l) => l.variant_id));
+    list.flatMap((p) => p.lines.filter((l) => l.item_type === "catalogue" && l.variant_id));
+  const split = { catalogue: 0, customInventory: 0, expenses: 0, delivery: 0 };
+  for (const p of curP) {
+    split.delivery += p.delivery_cost;
+    for (const l of p.lines) {
+      if (l.item_type === "catalogue") split.catalogue += l.line_total;
+      else if (l.add_to_inventory) split.customInventory += l.line_total;
+      else split.expenses += l.line_total;
+    }
+  }
   const pUnits = productLines(curP).reduce((s, l) => s + l.quantity, 0);
   const avgCost = (list: PurchaseRow[]) => {
     const ls = productLines(list);
@@ -214,7 +231,9 @@ export async function loadReports(range: DashboardRange, now = new Date()) {
       total: 0,
     };
     s.purchases++;
-    s.units += p.lines.reduce((n, l) => n + l.quantity, 0);
+    s.units += p.lines
+      .filter((l) => l.item_type === "catalogue")
+      .reduce((n, l) => n + l.quantity, 0);
     s.total += p.total;
     suppliers.set(key, s);
   }
@@ -241,6 +260,7 @@ export async function loadReports(range: DashboardRange, now = new Date()) {
     },
     purchases: {
       total: pTotal,
+      split,
       count: curP.length,
       units: pUnits,
       unpaid: owing.reduce((s, p) => s + p.total - p.amount_paid, 0),

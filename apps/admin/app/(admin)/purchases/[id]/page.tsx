@@ -6,6 +6,8 @@ import { Card, CardHeader, PageBody, PageHeader, StatusBadge, buttonStyles } fro
 import { requireStaff } from "@/lib/auth";
 import { dateLabel, formatPkr, plural } from "@/lib/format";
 import { loadPurchase, paymentState } from "@/lib/inventory";
+import { LINE_KIND_LABEL, lineKind, quantityLabel } from "@/lib/purchase-items";
+import { CustomPill } from "../purchases-table";
 import { RecordPaymentButton } from "./record-payment-button";
 
 export const metadata: Metadata = { title: "Purchase" };
@@ -18,7 +20,10 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
   if (!p) notFound();
   const state = paymentState(p);
   const due = p.total - p.amount_paid;
-  const units = p.lines.filter((l) => l.variant_id).reduce((s, l) => s + l.quantity, 0);
+  const units = p.lines
+    .filter((l) => l.item_type === "catalogue" && l.variant_id)
+    .reduce((s, l) => s + l.quantity, 0);
+  const custom = p.lines.filter((l) => l.item_type === "custom").length;
 
   return (
     <>
@@ -62,29 +67,49 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
               title="Items"
               action={
                 <span className="text-admin-muted text-[14px]">
-                  {units ? `${plural(units, "unit")} added to stock` : "Not stocked items"}
+                  {[
+                    units ? `${plural(units, "unit")} added to stock` : "",
+                    custom ? `${plural(custom, "custom item")}, stock unchanged` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || "No items"}
                 </span>
               }
             />
-            {p.lines.map((l) => (
-              <div
-                key={l.id}
-                className="border-admin-line-soft flex items-center gap-3 border-t py-3"
-              >
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="font-semibold">{l.description}</span>
-                  <span className="text-admin-muted text-[14px]">
-                    {l.variant_id ? "Added to stock" : (l.detail ?? "Not stocked")}
+            {p.lines.map((l) => {
+              const kind = lineKind(l);
+              return (
+                <div
+                  key={l.id}
+                  className="border-admin-line-soft flex items-center gap-3 border-t py-3"
+                >
+                  <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
+                    <span className="flex flex-wrap items-center gap-[6px] font-semibold">
+                      {kind === "catalogue"
+                        ? l.description
+                        : [l.description, l.size].filter(Boolean).join(" · ")}
+                      {kind === "catalogue" ? null : <CustomPill label={LINE_KIND_LABEL[kind]} />}
+                    </span>
+                    <span className="text-admin-muted text-[14px]">
+                      {kind === "catalogue"
+                        ? l.variant_id
+                          ? "Catalogue · added to stock"
+                          : "Catalogue · size since removed"
+                        : kind === "inventory"
+                          ? "Inventory, not in the catalogue · stock unchanged"
+                          : "Expense · not stock"}
+                      {l.detail ? ` · ${l.detail}` : ""}
+                    </span>
                   </span>
-                </span>
-                <span className="text-admin-muted whitespace-nowrap">
-                  {formatPkr(l.unit_cost)} × {l.quantity.toLocaleString("en-US")}
-                </span>
-                <span className="w-[100px] text-right font-semibold whitespace-nowrap">
-                  {formatPkr(l.line_total)}
-                </span>
-              </div>
-            ))}
+                  <span className="text-admin-muted whitespace-nowrap">
+                    {formatPkr(l.unit_cost)} × {quantityLabel(l.quantity, l.unit)}
+                  </span>
+                  <span className="w-[100px] text-right font-semibold whitespace-nowrap">
+                    {formatPkr(l.line_total)}
+                  </span>
+                </div>
+              );
+            })}
             <div className="border-admin-line flex flex-col gap-2 border-t pt-[14px]">
               <div className="flex justify-between">
                 <span className="text-admin-muted">Items total</span>
@@ -105,21 +130,29 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
               <CardHeader title="Payment" />
               <div className="flex flex-col gap-2">
                 <div className="flex justify-between">
+                  <span className="text-admin-muted">Status</span>
+                  <span className="font-semibold">
+                    {state === "partly paid" ? "Partly paid" : state === "paid" ? "Paid" : "Unpaid"}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-admin-muted">Payment method</span>
+                  <span>{p.paid_by ?? "Not recorded"}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-admin-muted">Total</span>
+                  <span>{formatPkr(p.total)}</span>
+                </div>
+                <div className="flex justify-between">
                   <span className="text-admin-muted">Paid</span>
                   <span className="font-semibold">{formatPkr(p.amount_paid)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-admin-muted">Balance due</span>
+                  <span className="text-admin-muted">Outstanding</span>
                   <span className={due > 0 ? "font-semibold text-[#b42318]" : "font-semibold"}>
                     {formatPkr(due)}
                   </span>
                 </div>
-                {p.paid_by ? (
-                  <div className="flex justify-between">
-                    <span className="text-admin-muted">Paid by</span>
-                    <span>{p.paid_by}</span>
-                  </div>
-                ) : null}
               </div>
             </Card>
             {p.supplier ? (

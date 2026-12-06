@@ -18,7 +18,7 @@ function tabTable(r: Reports, tab: ReportTab): TabTable {
     const p = r.purchases;
     return {
       title: "Purchases by supplier",
-      header: ["Supplier", "Purchases", "Units", "Total (PKR)"],
+      header: ["Supplier", "Purchases", "Catalogue units", "Total (PKR)"],
       rows: p.bySupplier.map((s) => [s.name, s.purchases, s.units, s.total]),
       kpis: [
         ["Total purchased (PKR)", p.total],

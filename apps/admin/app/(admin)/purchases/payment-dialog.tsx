@@ -7,9 +7,8 @@ import { Dialog } from "@/components/dialog";
 import { Icon } from "@/components/icon";
 import { useToast } from "@/components/toast";
 import { Field, SelectBox, buttonStyles, fieldStyles } from "@/components/ui";
+import { PAYMENT_METHODS } from "@/lib/purchase-items";
 import { recordPayment } from "./actions";
-
-export const PAID_BY = ["Cash", "Bank transfer", "JazzCash", "Easypaisa", "Cheque"];
 
 export function PaymentDialog({
   purchase,
@@ -66,9 +65,9 @@ export function PaymentDialog({
             className={fieldStyles.input}
           />
         </Field>
-        <Field label="Paid by" htmlFor="pay-by">
+        <Field label="Payment method" htmlFor="pay-by">
           <SelectBox id="pay-by" value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
-            {PAID_BY.map((p) => (
+            {PAYMENT_METHODS.map((p) => (
               <option key={p}>{p}</option>
             ))}
           </SelectBox>

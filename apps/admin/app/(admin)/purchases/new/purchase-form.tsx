@@ -18,7 +18,7 @@ import {
 import { createBrowserSupabase } from "@/lib/supabase/browser";
 import { SupplierDialog } from "../../suppliers/supplier-dialog";
 import { recordPurchase } from "../actions";
-import { PAID_BY } from "../payment-dialog";
+import { PAYMENT_METHODS, PURCHASE_UNITS, type PaymentMethod } from "@/lib/purchase-items";
 
 export interface PickSize {
   id: string;
@@ -27,18 +27,46 @@ export interface PickSize {
   unitCost: number | null;
 }
 
+/**
+ * A catalogue line (a size from the catalogue: adds to its stock) or a custom line (anything else,
+ * e.g. honey from a new supplier, packaging, cargo: recorded on the purchase only).
+ */
 interface Line {
   key: string;
+  kind: "catalogue" | "custom";
   variantId: string;
-  description: string;
-  detail: string;
+  name: string;
+  size: string;
+  unit: string;
+  /** Custom lines: goods kept as inventory, or an expense. */
+  inventory: boolean;
   quantity: string;
   unitCost: string;
 }
 
-const OTHER = "__other";
 const RED = "border-[#d92d20]";
 const num = (v: string) => Math.round(Number(v.replace(/[,\s]/g, "")) || 0);
+/** Custom quantities may have decimals (2.5 kg). */
+const qtyOf = (l: Line) =>
+  l.kind === "custom"
+    ? Math.round((Number(l.quantity.replace(/[,\s]/g, "")) || 0) * 1000) / 1000
+    : num(l.quantity);
+const lineTotal = (l: Line) => Math.round(qtyOf(l) * num(l.unitCost));
+const newLine = (kind: Line["kind"]): Line => ({
+  key: crypto.randomUUID(),
+  kind,
+  variantId: "",
+  name: "",
+  size: "",
+  unit: "piece",
+  inventory: false,
+  quantity: "",
+  unitCost: "",
+});
+const isBlank = (l: Line) =>
+  l.kind === "catalogue"
+    ? !l.variantId && !l.quantity && !l.unitCost
+    : !l.name && !l.size && !l.quantity && !l.unitCost;
 
 export function PurchaseForm({
   suppliers,
@@ -56,19 +84,10 @@ export function PurchaseForm({
   const [addingSupplier, setAddingSupplier] = useState(false);
   const [date, setDate] = useState(today);
   const [reference, setReference] = useState("");
-  const [lines, setLines] = useState<Line[]>([
-    {
-      key: crypto.randomUUID(),
-      variantId: "",
-      description: "",
-      detail: "",
-      quantity: "",
-      unitCost: "",
-    },
-  ]);
+  const [lines, setLines] = useState<Line[]>(() => [newLine("catalogue")]);
   const [payment, setPayment] = useState<"paid" | "partly" | "unpaid">("paid");
   const [amountPaid, setAmountPaid] = useState("");
-  const [paidBy, setPaidBy] = useState("Bank transfer");
+  const [paidBy, setPaidBy] = useState<PaymentMethod>("Bank transfer");
   const [delivery, setDelivery] = useState("");
   const [notes, setNotes] = useState("");
   const [bill, setBill] = useState<{ path: string; name: string; size: number } | null>(null);
@@ -80,11 +99,13 @@ export function PurchaseForm({
   const router = useRouter();
 
   const byId = new Map(sizes.map((s) => [s.id, s]));
-  const itemsTotal = lines.reduce((s, l) => s + num(l.quantity) * num(l.unitCost), 0);
+  const itemsTotal = lines.reduce((s, l) => s + lineTotal(l), 0);
   const total = itemsTotal + num(delivery);
-  const stocked = lines.filter((l) => l.variantId && l.variantId !== OTHER && num(l.quantity) > 0);
+  const stocked = lines.filter((l) => l.kind === "catalogue" && l.variantId && num(l.quantity) > 0);
   const units = stocked.reduce((s, l) => s + num(l.quantity), 0);
+  const customCount = lines.filter((l) => l.kind === "custom" && !isBlank(l)).length;
   const paid = payment === "paid" ? total : payment === "unpaid" ? 0 : num(amountPaid);
+  const outstanding = Math.max(0, total - paid);
 
   const setLine = (i: number, patch: Partial<Line>) =>
     setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
@@ -111,19 +132,30 @@ export function PurchaseForm({
 
   const save = () =>
     start(async () => {
+      // Empty rows are left out; errors come back by position, so map them to the rows shown.
+      const sent = lines.map((l, i) => ({ l, i })).filter(({ l }) => !isBlank(l));
       const result = await recordPurchase({
         supplierId,
         date,
         reference,
-        lines: lines
-          .filter((l) => l.variantId || l.description || l.quantity || l.unitCost)
-          .map((l) => ({
-            variantId: l.variantId === OTHER ? "" : l.variantId,
-            description: l.variantId === OTHER ? l.description : "",
-            detail: l.variantId === OTHER ? l.detail : "",
-            quantity: num(l.quantity),
-            unitCost: num(l.unitCost),
-          })),
+        lines: sent.map(({ l }) =>
+          l.kind === "catalogue"
+            ? {
+                kind: "catalogue" as const,
+                variantId: l.variantId,
+                quantity: qtyOf(l),
+                unitCost: num(l.unitCost),
+              }
+            : {
+                kind: "custom" as const,
+                name: l.name,
+                size: l.size,
+                unit: l.unit,
+                inventory: l.inventory,
+                quantity: qtyOf(l),
+                unitCost: num(l.unitCost),
+              },
+        ),
         deliveryCost: num(delivery),
         payment,
         amountPaid: num(amountPaid),
@@ -132,7 +164,13 @@ export function PurchaseForm({
         bill,
       });
       if (!result.ok) {
-        setErrors(result.fields ?? {});
+        const fields: Record<string, string> = {};
+        for (const [k, msg] of Object.entries(result.fields ?? {})) {
+          const m = /^lines\.(\d+)\.(.+)$/.exec(k);
+          const row = m ? sent[Number(m[1])]?.i : undefined;
+          fields[m && row !== undefined ? `lines.${row}.${m[2]}` : k] = msg;
+        }
+        setErrors(fields);
         return toast.error(result.error);
       }
       toast.show(result.message, { label: "View stock", onClick: () => router.push("/stock") });
@@ -155,7 +193,7 @@ export function PurchaseForm({
           { label: "New purchase" },
         ]}
         title="Record purchase"
-        subtitle="Saving adds the units to stock and records the cost for profit"
+        subtitle="Catalogue items add to stock and record the cost for profit. Custom items are recorded on the purchase only."
         actions={
           <>
             <Link href="/purchases" className={buttonStyles.secondary}>
@@ -251,106 +289,210 @@ export function PurchaseForm({
                     <span className="text-right">Line total</span>
                     <span />
                   </div>
-                  {lines.map((l, i) => (
-                    <div
-                      key={l.key}
-                      className="grid grid-cols-[2fr_90px_120px_120px_36px] items-start gap-[10px] border-b border-[#f0f0ee] py-[10px]"
-                    >
-                      <span className="flex flex-col gap-2">
-                        <SelectBox
-                          aria-label={`Item ${i + 1}`}
-                          value={l.variantId}
+                  {lines.map((l, i) => {
+                    const err = (k: string) => errors[`lines.${i}.${k}`];
+                    const clear = (...keys: string[]) =>
+                      setErrors((e) => {
+                        const next = { ...e };
+                        for (const k of keys) delete next[`lines.${i}.${k}`];
+                        return next;
+                      });
+                    const qtyAndCost = (
+                      <>
+                        <span className="flex flex-col gap-1">
+                          <input
+                            aria-label={`Quantity ${i + 1}`}
+                            inputMode={l.kind === "custom" ? "decimal" : "numeric"}
+                            value={l.quantity}
+                            onChange={(e) => {
+                              setLine(i, {
+                                quantity: e.target.value.replace(
+                                  l.kind === "custom" ? /[^\d.,]/g : /[^\d,]/g,
+                                  "",
+                                ),
+                              });
+                              clear("quantity");
+                            }}
+                            className={cn(fieldStyles.input, err("quantity") && RED)}
+                          />
+                          {err("quantity") ? (
+                            <span className="text-[13px] text-[#b42318]">{err("quantity")}</span>
+                          ) : null}
+                        </span>
+                        <input
+                          aria-label={`Unit cost ${i + 1}`}
+                          inputMode="numeric"
+                          value={l.unitCost}
                           onChange={(e) => {
-                            const s = byId.get(e.target.value);
-                            setLine(i, {
-                              variantId: e.target.value,
-                              unitCost:
-                                l.unitCost || (s?.unitCost != null ? String(s.unitCost) : ""),
-                            });
+                            setLine(i, { unitCost: e.target.value.replace(/[^\d,]/g, "") });
+                            clear("unitCost");
                           }}
-                          className={errors[`lines.${i}.description`] ? RED : undefined}
+                          className={cn(fieldStyles.input, err("unitCost") && RED)}
+                        />
+                        <span className="pt-[10px] text-right font-semibold whitespace-nowrap">
+                          {formatPkr(lineTotal(l))}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Remove item ${i + 1}`}
+                          disabled={lines.length === 1}
+                          onClick={() => {
+                            setLines((ls) => ls.filter((_, j) => j !== i));
+                            setErrors({});
+                          }}
+                          className="text-admin-muted mt-[6px] grid size-7 cursor-pointer place-items-center rounded-[6px] border-0 bg-transparent hover:text-[#b42318] disabled:opacity-30"
                         >
-                          <option value="">Choose a product and size</option>
-                          {sizes.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.label}
-                            </option>
-                          ))}
-                          <option value={OTHER}>Other item (packaging, labels…)</option>
-                        </SelectBox>
-                        {l.variantId === OTHER ? (
-                          <>
-                            <input
-                              aria-label={`Item ${i + 1} name`}
-                              placeholder="Item, e.g. Kraft stand-up pouches"
-                              value={l.description}
-                              onChange={(e) => setLine(i, { description: e.target.value })}
-                              className={fieldStyles.input}
-                            />
-                            <input
-                              aria-label={`Item ${i + 1} details`}
-                              placeholder="Details (optional)"
-                              value={l.detail}
-                              onChange={(e) => setLine(i, { detail: e.target.value })}
-                              className={fieldStyles.input}
-                            />
-                          </>
-                        ) : null}
-                      </span>
-                      <input
-                        aria-label={`Quantity ${i + 1}`}
-                        inputMode="numeric"
-                        value={l.quantity}
-                        onChange={(e) =>
-                          setLine(i, { quantity: e.target.value.replace(/[^\d,]/g, "") })
-                        }
-                        className={cn(fieldStyles.input, errors[`lines.${i}.quantity`] && RED)}
-                      />
-                      <input
-                        aria-label={`Unit cost ${i + 1}`}
-                        inputMode="numeric"
-                        value={l.unitCost}
-                        onChange={(e) =>
-                          setLine(i, { unitCost: e.target.value.replace(/[^\d,]/g, "") })
-                        }
-                        className={cn(fieldStyles.input, errors[`lines.${i}.unitCost`] && RED)}
-                      />
-                      <span className="pt-[10px] text-right font-semibold whitespace-nowrap">
-                        {formatPkr(num(l.quantity) * num(l.unitCost))}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label={`Remove item ${i + 1}`}
-                        disabled={lines.length === 1}
-                        onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}
-                        className="text-admin-muted mt-[6px] grid size-7 cursor-pointer place-items-center rounded-[6px] border-0 bg-transparent hover:text-[#b42318] disabled:opacity-30"
+                          <Icon name="x" size={14} />
+                        </button>
+                      </>
+                    );
+                    if (l.kind === "catalogue")
+                      return (
+                        <div
+                          key={l.key}
+                          className="grid grid-cols-[2fr_90px_120px_120px_36px] items-start gap-[10px] border-b border-[#f0f0ee] py-[10px]"
+                        >
+                          <span className="flex flex-col gap-1">
+                            <SelectBox
+                              aria-label={`Item ${i + 1}`}
+                              value={l.variantId}
+                              onChange={(e) => {
+                                const s = byId.get(e.target.value);
+                                setLine(i, {
+                                  variantId: e.target.value,
+                                  unitCost:
+                                    l.unitCost || (s?.unitCost != null ? String(s.unitCost) : ""),
+                                });
+                                clear("variantId");
+                              }}
+                              className={err("variantId") ? RED : undefined}
+                            >
+                              <option value="">Choose a product and size</option>
+                              {sizes.map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.label}
+                                </option>
+                              ))}
+                            </SelectBox>
+                            {err("variantId") ? (
+                              <span className="text-[13px] text-[#b42318]">{err("variantId")}</span>
+                            ) : null}
+                          </span>
+                          {qtyAndCost}
+                        </div>
+                      );
+                    return (
+                      <div
+                        key={l.key}
+                        className="grid grid-cols-[2fr_90px_120px_120px_36px] items-start gap-[10px] border-b border-[#f0f0ee] bg-[#fbf8f1] py-[10px] shadow-[inset_3px_0_0_#c9a24a]"
                       >
-                        <Icon name="x" size={14} />
-                      </button>
-                    </div>
-                  ))}
+                        <span className="flex flex-col gap-2 pl-[10px]">
+                          <span className="flex items-center gap-2">
+                            <span className="inline-flex h-[22px] shrink-0 items-center rounded-full bg-[#f3e6c4] px-2 text-[12px] font-bold tracking-[0.02em] whitespace-nowrap text-[#6b4e10] uppercase">
+                              Custom item
+                            </span>
+                            <span className="text-admin-muted text-[13px]">
+                              Not in the catalogue · stock doesn&apos;t change
+                            </span>
+                          </span>
+                          <input
+                            aria-label={`Custom item ${i + 1} name`}
+                            placeholder="Product name, e.g. Blossom Honey"
+                            value={l.name}
+                            maxLength={160}
+                            onChange={(e) => {
+                              setLine(i, { name: e.target.value });
+                              clear("name");
+                            }}
+                            className={cn(fieldStyles.input, err("name") && RED)}
+                          />
+                          <span className="grid grid-cols-[1fr_120px] gap-2">
+                            <input
+                              aria-label={`Custom item ${i + 1} size or packaging`}
+                              placeholder="Size or packaging, e.g. 1kg jar"
+                              value={l.size}
+                              maxLength={60}
+                              onChange={(e) => {
+                                setLine(i, { size: e.target.value });
+                                clear("size");
+                              }}
+                              className={cn(fieldStyles.input, err("size") && RED)}
+                            />
+                            <SelectBox
+                              aria-label={`Custom item ${i + 1} unit`}
+                              value={l.unit}
+                              onChange={(e) => setLine(i, { unit: e.target.value })}
+                            >
+                              {PURCHASE_UNITS.map((u) => (
+                                <option key={u} value={u}>
+                                  per {u}
+                                </option>
+                              ))}
+                            </SelectBox>
+                          </span>
+                          {err("name") || err("size") ? (
+                            <span className="text-[13px] text-[#b42318]">
+                              {err("name") ?? err("size")}
+                            </span>
+                          ) : null}
+                          <label className="flex cursor-pointer items-start gap-2 text-[14px]">
+                            <input
+                              type="checkbox"
+                              checked={l.inventory}
+                              onChange={(e) => {
+                                setLine(i, { inventory: e.target.checked });
+                                clear("size");
+                              }}
+                              className="mt-[3px] size-4 accent-forest-600"
+                            />
+                            <span className="flex flex-col">
+                              <span className="font-semibold">Add to inventory</span>
+                              <span className="text-admin-muted text-[13px]">
+                                {l.inventory
+                                  ? "Goods you keep. Counted as inventory in reports."
+                                  : "Off: an expense such as cargo, delivery or packaging."}
+                              </span>
+                            </span>
+                          </label>
+                        </span>
+                        {qtyAndCost}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  setLines((ls) => [
-                    ...ls,
-                    {
-                      key: crypto.randomUUID(),
-                      variantId: "",
-                      description: "",
-                      detail: "",
-                      quantity: "",
-                      unitCost: "",
-                    },
-                  ])
-                }
-                className="mt-3 inline-flex cursor-pointer items-center gap-[6px] border-0 bg-transparent p-0 text-[14px] font-semibold text-forest-600 hover:underline"
-              >
-                <Icon name="plus" size={16} />
-                Add item
-              </button>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLines((ls) => [...ls, newLine("catalogue")])}
+                  className={buttonStyles.secondary}
+                >
+                  <Icon name="plus" size={16} />
+                  Add catalogue item
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLines((ls) => [
+                      // An untouched empty catalogue row is replaced, not left behind.
+                      ...ls.filter(
+                        (l) => !(ls.length === 1 && l.kind === "catalogue" && isBlank(l)),
+                      ),
+                      newLine("custom"),
+                    ])
+                  }
+                  className={cn(
+                    buttonStyles.secondary,
+                    "border-[#c9a24a] bg-[#fbf8f1] text-[#6b4e10] hover:bg-[#f6efdd]",
+                  )}
+                >
+                  <Icon name="plus" size={16} />
+                  Add custom purchase item
+                </button>
+                <span className="text-admin-muted text-[13px]">
+                  For items not in the catalogue. No SKU needed and no product is created.
+                </span>
+              </div>
               {errors.lines ? (
                 <p className="m-0 pt-2 text-[14px] text-[#b42318]">{errors.lines}</p>
               ) : null}
@@ -460,17 +602,21 @@ export function PurchaseForm({
                     className={cn(fieldStyles.input, errors.amountPaid && RED)}
                   />
                   <span className="text-admin-muted text-[14px]">
-                    Balance due {formatPkr(Math.max(0, total - paid))}
+                    Outstanding {formatPkr(outstanding)}
                   </span>
                 </div>
               ) : null}
               {payment !== "unpaid" ? (
                 <div className="flex flex-col gap-[6px] pt-4">
                   <label htmlFor="pu-by" className="text-[14px] font-semibold">
-                    Paid by
+                    Payment method
                   </label>
-                  <SelectBox id="pu-by" value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
-                    {PAID_BY.map((p) => (
+                  <SelectBox
+                    id="pu-by"
+                    value={paidBy}
+                    onChange={(e) => setPaidBy(e.target.value as PaymentMethod)}
+                  >
+                    {PAYMENT_METHODS.map((p) => (
                       <option key={p}>{p}</option>
                     ))}
                   </SelectBox>
@@ -486,9 +632,15 @@ export function PurchaseForm({
               <CardHeader title="Summary" />
               <div className="flex flex-col gap-2">
                 <div className="flex justify-between">
-                  <span className="text-admin-muted">Units</span>
+                  <span className="text-admin-muted">Units added to stock</span>
                   <span className="font-semibold">{units.toLocaleString("en-US")}</span>
                 </div>
+                {customCount ? (
+                  <div className="flex justify-between">
+                    <span className="text-admin-muted">Custom items</span>
+                    <span className="font-semibold">{customCount}</span>
+                  </div>
+                ) : null}
                 <div className="flex justify-between">
                   <span className="text-admin-muted">Items total</span>
                   <span className="font-semibold">{formatPkr(itemsTotal)}</span>
@@ -510,13 +662,26 @@ export function PurchaseForm({
                   <span>Total</span>
                   <span>{formatPkr(total)}</span>
                 </div>
+                <div className="flex justify-between">
+                  <span className="text-admin-muted">Paid</span>
+                  <span className="font-semibold">{formatPkr(Math.min(paid, total))}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-admin-muted">Outstanding</span>
+                  <span className={cn("font-semibold", outstanding > 0 && "text-[#b42318]")}>
+                    {formatPkr(outstanding)}
+                  </span>
+                </div>
               </div>
               {summary.length ? (
                 <div className="mt-[14px] flex gap-2 rounded-[10px] bg-[#f3f7f1] p-3 text-[#1d4a2c]">
                   <Icon name="stock" size={14} className="mt-[3px] shrink-0" />
                   <span>
-                    Saving adds <strong>{units.toLocaleString("en-US")} units</strong> to stock:{" "}
-                    {summary.join(" and ")}.
+                    Saving adds{" "}
+                    <strong>
+                      {units.toLocaleString("en-US")} {units === 1 ? "unit" : "units"}
+                    </strong>{" "}
+                    to stock: {summary.join(" and ")}.
                   </span>
                 </div>
               ) : null}

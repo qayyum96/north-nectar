@@ -1,4 +1,13 @@
 /** What each kind of import expects, how columns are matched and how rows are checked. */
+import {
+  type PaymentMethod,
+  type PaymentStatus,
+  parsePaymentCell,
+  parsePaymentMethod,
+  sizesIn,
+  splitNameSize,
+  withoutSizes,
+} from "./purchase-items";
 import { type Sheet, parseDate, parseNumber } from "./spreadsheet";
 
 export type ImportKind = "products" | "purchases" | "movements";
@@ -19,9 +28,14 @@ export interface ImportField {
 export const FIELDS: Record<ImportKind, ImportField[]> = {
   purchases: [
     {
+      key: "purchase",
+      label: "Purchase no. (groups lines)",
+      synonyms: ["purchase", "purchase no", "purchase number", "po", "po no", "po number"],
+    },
+    {
       key: "date",
       label: "Purchase date",
-      synonyms: ["date", "purchase date", "bill date", "day"],
+      synonyms: ["date", "purchase date", "bill date", "invoice date", "day"],
     },
     {
       key: "supplier",
@@ -30,10 +44,40 @@ export const FIELDS: Record<ImportKind, ImportField[]> = {
       synonyms: ["supplier", "vendor", "seller", "from"],
     },
     {
+      key: "reference",
+      label: "Bill or reference no.",
+      synonyms: [
+        "bill",
+        "bill no",
+        "bill number",
+        "bill or reference",
+        "reference",
+        "ref",
+        "invoice",
+        "invoice no",
+        "invoice number",
+      ],
+    },
+    {
       key: "item",
-      label: "Product and size",
+      label: "Item (product and size, or SKU)",
       required: true,
-      synonyms: ["item", "product", "product and size", "sku", "description"],
+      synonyms: ["item", "product", "product and size", "sku", "description", "item name"],
+    },
+    {
+      key: "type",
+      label: "Item type (catalogue, custom or expense)",
+      synonyms: ["item type", "type", "kind"],
+    },
+    {
+      key: "size",
+      label: "Size or packaging",
+      synonyms: ["size", "packaging", "size or packaging", "pack size", "weight"],
+    },
+    {
+      key: "unit",
+      label: "Unit (jar, kg, box…)",
+      synonyms: ["unit", "uom", "unit of measurement", "unit of measure"],
     },
     {
       key: "quantity",
@@ -47,13 +91,28 @@ export const FIELDS: Record<ImportKind, ImportField[]> = {
       required: true,
       synonyms: ["rate", "unit cost", "cost", "price", "unit price"],
     },
-    { key: "paid", label: "Amount paid", synonyms: ["paid", "amount paid", "payment"] },
     {
-      key: "reference",
-      label: "Bill or reference no.",
-      synonyms: ["bill", "bill no", "reference", "ref", "invoice"],
+      key: "lineTotal",
+      label: "Line total (checked)",
+      synonyms: ["line total", "line amount", "amount", "subtotal"],
     },
-    { key: "notes", label: "Notes", synonyms: ["notes", "note"] },
+    {
+      key: "purchaseTotal",
+      label: "Purchase total (checked)",
+      synonyms: ["purchase total", "bill total", "invoice total", "grand total"],
+    },
+    { key: "paid", label: "Amount paid", synonyms: ["paid", "amount paid", "paid amount"] },
+    {
+      key: "payment",
+      label: "Payment status (paid, partly paid, unpaid)",
+      synonyms: ["payment", "payment status", "status", "paid status"],
+    },
+    {
+      key: "method",
+      label: "Payment method",
+      synonyms: ["payment method", "method", "paid by", "mode", "payment mode"],
+    },
+    { key: "notes", label: "Notes", synonyms: ["notes", "note", "remarks"] },
   ],
   movements: [
     {
@@ -108,26 +167,66 @@ export const FIELDS: Record<ImportKind, ImportField[]> = {
 };
 
 export const TEMPLATES: Record<ImportKind, string[][]> = {
+  // The same columns as Purchases > Export, plus Item type and Payment method.
   purchases: [
-    ["Date", "Supplier", "Item", "Qty", "Rate", "Paid", "Bill no", "Remarks"],
     [
+      "Purchase",
+      "Date",
+      "Supplier",
+      "Bill or reference",
+      "Item",
+      "Item type",
+      "Quantity",
+      "Unit cost (PKR)",
+      "Line total (PKR)",
+      "Purchase total (PKR)",
+      "Amount paid (PKR)",
+      "Payment",
+      "Payment method",
+    ],
+    [
+      "",
       "02/11/2026",
       "Ghanche Berry Collectors",
+      "GBC-0001-EXAMPLE",
       "NN-SBB-250",
+      "Catalogue",
       "120",
       "610",
       "73200",
-      "GBC-2231",
-      "Nov batch",
+      "74100",
+      "74100",
+      "Paid",
+      "Cash",
     ],
     [
+      "",
       "02/11/2026",
       "Ghanche Berry Collectors",
-      "Sea Buckthorn Berries 500g",
-      "40",
-      "1180",
+      "GBC-0001-EXAMPLE",
+      "Cargo to Rawalpindi",
+      "Expense",
+      "1",
+      "900",
+      "900",
+      "74100",
+      "74100",
+      "Paid",
+      "Cash",
+    ],
+    [
+      "",
+      "03/12/2026",
+      "Markaz Taiba Pure Honey",
+      "958",
+      "Blossom Honey 1kg",
+      "Custom",
+      "15",
+      "700",
+      "10500",
+      "10500",
       "0",
-      "GBC-2231",
+      "Unpaid",
       "",
     ],
   ],
@@ -169,18 +268,34 @@ const norm = (s: string) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
-/** Best field for each column ("" = Don't import). Each field is used once. */
+/** A header without its currency: "Unit cost (PKR)" → "unit cost". */
+const headerKey = (h: string) =>
+  norm(h)
+    .replace(/\b(pkr|rs|rupees)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * Best field for each column ("" = Don't import). Each field is used once. Exact names are matched
+ * for every column first, so a loose match can't take a field another column names exactly.
+ */
 export function autoMap(headers: string[], kind: ImportKind): string[] {
   const used = new Set<string>();
-  return headers.map((h) => {
-    const n = norm(h);
-    const field =
-      FIELDS[kind].find(
-        (f) => !used.has(f.key) && (norm(f.label) === n || f.synonyms.includes(n)),
-      ) ??
-      FIELDS[kind].find(
-        (f) => !used.has(f.key) && f.synonyms.some((s) => n.includes(s) && s.length > 2),
-      );
+  const keys = headers.map(headerKey);
+  const out = keys.map((n) => {
+    const field = FIELDS[kind].find(
+      (f) => !used.has(f.key) && (headerKey(f.label) === n || f.synonyms.includes(n)),
+    );
+    if (!field) return "";
+    used.add(field.key);
+    return field.key;
+  });
+  return out.map((key, i) => {
+    if (key) return key;
+    const n = keys[i]!;
+    const field = FIELDS[kind].find(
+      (f) => !used.has(f.key) && f.synonyms.some((s) => n.includes(s) && s.length > 2),
+    );
     if (!field) return "";
     used.add(field.key);
     return field.key;
@@ -201,46 +316,64 @@ const sizeKey = (s: string) =>
     .replace(/\s+/g, "")
     .replace(/gms?$|grams?$/, "g");
 
-/** Finds the size for "NN-SBB-250", "Sea Buckthorn 250g" or "Sea Buckthorn Berries · 250g". */
+const STOP_WORDS = new Set(["and", "the", "of", "in", "with", "for", "x"]);
+const wordsOf = (s: string) =>
+  norm(s)
+    .split(" ")
+    .filter((w) => w && !STOP_WORDS.has(w));
+/** "berry" and "berries" are different words; "walnut" and "walnuts" are the same. */
+const sameWord = (a: string, b: string) =>
+  a === b || a === `${b}s` || b === `${a}s` || a === `${b}es` || b === `${a}es`;
+
+/**
+ * Finds the catalogue size for "NN-SBB-250", "Sea Buckthorn 250g", "Dried Sea Buckthorn Berries ·
+ * 250g" or "Akhrot Giri 250g". Strict, so an item is never put on an unrelated product: the size
+ * must be written exactly, and every word of the name must be in the product's name or short
+ * name. "Blossom Honey 1kg" matches nothing unless a product is called that.
+ */
 export function matchSize(
   text: string,
   sizes: CatalogSize[],
-): { id: string; label: string } | { error: string } {
+): { id: string; label: string } | { error: string; ambiguous?: boolean } {
   const t = text.trim();
   if (!t) return { error: "Product and size is missing" };
+  const found = (s: CatalogSize) => ({ id: s.id, label: `${s.short} · ${s.label}` });
   const bySku = sizes.find((s) => s.sku.toLowerCase() === t.toLowerCase());
-  if (bySku) return { id: bySku.id, label: `${bySku.short} · ${bySku.label}` };
+  if (bySku) return found(bySku);
   const n = norm(t);
   // Sizes written in the text ("250g", "250 gm", "1 kg"), compared whole: "250g" is not "50g".
-  const written = new Set(
-    [...t.toLowerCase().matchAll(/(\d+(?:\.\d+)?)\s*(kg|g|gms?|grams?|ml|l)\b/g)].map((m) =>
-      sizeKey(`${m[1]}${m[2]}`),
-    ),
-  );
-  const candidates = sizes.filter((s) => {
-    const label = sizeKey(s.label);
-    const sizeFound = /^\d/.test(label)
-      ? written.has(label)
-      : new RegExp(`(^|\\s)${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s|$)`).test(n);
-    if (!sizeFound) return false;
-    const words = [
-      ...new Set(
-        `${s.product} ${s.short}`
-          .toLowerCase()
-          .split(/[^a-z]+/)
-          .filter((w) => w.length >= 4),
-      ),
-    ];
-    return words.some((w) => n.includes(w));
+  const written = new Set(sizesIn(t));
+  const typed = wordsOf(withoutSizes(t));
+  if (!typed.length) return { error: "Add the product name, not only the size" };
+
+  const scored = sizes.flatMap((s) => {
+    const label = s.label.trim();
+    let labelWords: string[] = [];
+    if (/^\d/.test(label)) {
+      if (!written.has(sizesIn(label)[0] ?? sizeKey(label))) return [];
+    } else {
+      // Sizes such as "Bulk 25kg": the whole label must be in the text.
+      const phrase = norm(label);
+      if (!phrase || !` ${n} `.includes(` ${phrase} `)) return [];
+      labelWords = wordsOf(withoutSizes(label));
+    }
+    const rest = typed.filter((w) => !labelWords.some((l) => sameWord(l, w)));
+    const full = wordsOf(s.product);
+    const short = wordsOf(s.short);
+    const has = (list: string[], w: string) => list.some((x) => sameWord(x, w));
+    if (!rest.every((w) => has(full, w) || has(short, w))) return [];
+    const exactly = (list: string[]) =>
+      list.length === rest.length && list.every((w) => has(rest, w));
+    return [{ s, fullName: exactly(full), shortName: exactly(short) }];
   });
-  if (candidates.length === 1)
-    return { id: candidates[0]!.id, label: `${candidates[0]!.short} · ${candidates[0]!.label}` };
-  if (candidates.length > 1) {
-    // Prefer the product whose short name appears in full.
-    const exact = candidates.filter((s) => n.includes(norm(s.short)));
-    if (exact.length === 1)
-      return { id: exact[0]!.id, label: `${exact[0]!.short} · ${exact[0]!.label}` };
-    return { error: "Matches more than one size; use the SKU" };
+  if (scored.length === 1) return found(scored[0]!.s);
+  if (scored.length > 1) {
+    // "Walnut Kernels 250g": the product called exactly that, then the one with that short name.
+    const full = scored.filter((c) => c.fullName);
+    if (full.length === 1) return found(full[0]!.s);
+    const short = scored.filter((c) => c.shortName);
+    if (short.length === 1) return found(short[0]!.s);
+    return { error: "Matches more than one product; use the SKU", ambiguous: true };
   }
   return { error: "No product and size with this name or SKU" };
 }
@@ -262,19 +395,29 @@ export interface ValidationResult {
   summary: string;
 }
 
+/** What the import checks rows against. */
+export interface ImportContext {
+  sizes: CatalogSize[];
+  today: string;
+  categories: string[];
+  /** Purchases already recorded, so the same bill isn't imported twice. */
+  purchases?: { number: string; supplier: string; reference: string | null }[];
+}
+
 export function validateRows(
   kind: ImportKind,
   sheet: Sheet,
   mapping: string[],
-  ctx: { sizes: CatalogSize[]; today: string; categories: string[] },
+  ctx: ImportContext,
+  options: { unknownItems?: UnknownItems } = {},
 ): ValidationResult {
+  if (kind === "purchases")
+    return validatePurchases(sheet, mapping, ctx, options.unknownItems ?? "error");
   const col = (key: string) => mapping.indexOf(key);
   const get = (r: string[], key: string) => (col(key) >= 0 ? (r[col(key)] ?? "") : "");
   const rows: PreviewRow[] = [];
   const ready: Record<string, unknown>[] = [];
   const errors: { row: number; message: string }[] = [];
-  let units = 0;
-  let money = 0;
   const skusSeen = new Set<string>();
 
   sheet.rows.forEach((r, i) => {
@@ -285,49 +428,7 @@ export function validateRows(
       problems.push(message);
       if (column !== undefined) bad.push(column);
     };
-    if (kind === "purchases") {
-      const date = get(r, "date") ? parseDate(get(r, "date")) : ctx.today;
-      const qty = parseNumber(get(r, "quantity"));
-      const cost = parseNumber(get(r, "unitCost"));
-      const paid = parseNumber(get(r, "paid"));
-      const size = matchSize(get(r, "item"), ctx.sizes);
-      if (!date) fail("Date isn't a date", 1);
-      if ("error" in size) fail(size.error, 2);
-      if (qty === null) fail("Quantity is missing", 3);
-      else if (Number.isNaN(qty) || qty <= 0 || !Number.isInteger(qty))
-        fail("Quantity must be a number", 3);
-      if (cost === null) fail("Unit cost is missing", 4);
-      else if (Number.isNaN(cost) || cost < 0) fail("Unit cost must be a number", 4);
-      if (!get(r, "supplier").trim()) problems.push("Supplier is missing");
-      rows.push({
-        row: rowNo,
-        cells: [
-          String(rowNo),
-          get(r, "date") || "Today",
-          "label" in size ? size.label : get(r, "item"),
-          get(r, "quantity") || "Empty",
-          get(r, "unitCost") || "Empty",
-        ],
-        bad,
-        problem: problems[0] ?? "",
-      });
-      if (problems.length) errors.push({ row: rowNo, message: problems.join("; ") });
-      else {
-        units += qty!;
-        money += qty! * Math.round(cost!);
-        ready.push({
-          row: rowNo,
-          date,
-          supplier: get(r, "supplier").trim(),
-          variantId: (size as { id: string }).id,
-          quantity: qty,
-          unitCost: Math.round(cost!),
-          paid: paid && !Number.isNaN(paid) ? Math.round(paid) : 0,
-          reference: get(r, "reference").trim(),
-          notes: get(r, "notes").trim(),
-        });
-      }
-    } else if (kind === "movements") {
+    if (kind === "movements") {
       const size = matchSize(get(r, "item"), ctx.sizes);
       const change = parseNumber(get(r, "change").replace(/^−/, "-"));
       const count = parseNumber(get(r, "count"));
@@ -365,7 +466,6 @@ export function validateRows(
       });
       if (problems.length) errors.push({ row: rowNo, message: problems.join("; ") });
       else {
-        units += mode === "set" ? 0 : qty;
         ready.push({
           row: rowNo,
           variantId: (size as { id: string }).id,
@@ -407,7 +507,6 @@ export function validateRows(
       });
       if (problems.length) errors.push({ row: rowNo, message: problems.join("; ") });
       else {
-        units += stock && !Number.isNaN(stock) ? Math.round(stock) : 0;
         const status = /^(active|yes|true|published|1)$/i.test(get(r, "status").trim())
           ? "active"
           : "draft";
@@ -429,29 +528,352 @@ export function validateRows(
   });
 
   const columns =
-    kind === "purchases"
-      ? ["Row", "Date", "Product and size", "Qty", "Unit cost", "Problem"]
-      : kind === "movements"
-        ? ["Row", "Product and size", "Change", "Reason", "Problem"]
-        : ["Row", "Product", "Size", "SKU", "Price", "Problem"];
+    kind === "movements"
+      ? ["Row", "Product and size", "Change", "Reason", "Problem"]
+      : ["Row", "Product", "Size", "SKU", "Price", "Problem"];
 
   let summary = "";
-  if (kind === "purchases") {
-    const groups = new Set(
-      ready.map((x) => `${x.date}|${String(x.supplier).toLowerCase()}|${x.reference}`),
-    ).size;
-    summary = `This adds ${units.toLocaleString("en-US")} units to stock and Rs ${money.toLocaleString("en-US")} to purchases (${groups} ${groups === 1 ? "purchase" : "purchases"}).`;
-  } else if (kind === "movements") {
+  if (kind === "movements") {
     summary = `This changes stock for ${ready.length} ${ready.length === 1 ? "size" : "sizes"}. Each change is logged as an adjustment.`;
   } else {
     const products = new Set(ready.map((x) => String(x.name).toLowerCase())).size;
     summary = `This adds or updates ${ready.length} ${ready.length === 1 ? "size" : "sizes"} across ${products} ${products === 1 ? "product" : "products"}. New products are saved as drafts unless the status says active.`;
   }
   const grid =
-    kind === "purchases"
-      ? "50px 100px 1.6fr 70px 100px 1.4fr"
-      : kind === "movements"
-        ? "50px 1.6fr 100px 110px 1.4fr"
-        : "50px 1.4fr 80px 1fr 80px 1.4fr";
+    kind === "movements" ? "50px 1.6fr 100px 110px 1.4fr" : "50px 1.4fr 80px 1fr 80px 1.4fr";
   return { columns, grid, rows, ready, errors, summary };
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Purchases: one row per line; lines with the same purchase no., date, supplier and bill are one
+ * purchase. Totals and payment are checked per purchase, and a purchase is imported whole or not
+ * at all (a line with an error holds back the other lines of its purchase).
+ * ---------------------------------------------------------------------------------------------- */
+
+/** What to do with an item that isn't in the catalogue and has no Item type. */
+export type UnknownItems = "error" | "inventory" | "expense";
+
+/** One line of a purchase, as the import sends it to the server. */
+export interface PurchaseImportRow {
+  row: number;
+  /** Lines with the same group are one purchase. */
+  group: string;
+  date: string;
+  supplier: string;
+  reference: string;
+  notes: string;
+  itemType: "catalogue" | "custom";
+  variantId: string | null;
+  /** Custom items: name, size or packaging, unit. */
+  name: string;
+  size: string;
+  unit: string;
+  /** Custom items: goods kept as inventory (true) or an expense such as cargo (false). */
+  inventory: boolean;
+  quantity: number;
+  unitCost: number;
+  /** For the whole purchase (the same on each of its lines). */
+  amountPaid: number;
+  method: string;
+}
+
+const ITEM_TYPES: Record<string, "catalogue" | "custom" | "expense"> = {
+  catalogue: "catalogue",
+  catalog: "catalogue",
+  product: "catalogue",
+  custom: "custom",
+  "custom item": "custom",
+  "custom inventory": "custom",
+  inventory: "custom",
+  goods: "custom",
+  expense: "expense",
+  "custom expense": "expense",
+  "non inventory": "expense",
+  "not stock": "expense",
+};
+
+interface PurchaseDraft {
+  rowNo: number;
+  cells: string[];
+  bad: number[];
+  problems: string[];
+  group: string;
+  date: string;
+  supplier: string;
+  reference: string;
+  notes: string;
+  item:
+    | { itemType: "catalogue"; variantId: string; label: string }
+    | { itemType: "custom"; name: string; size: string; inventory: boolean }
+    | null;
+  unit: string;
+  quantity: number;
+  unitCost: number;
+  lineTotal: number;
+  paid: number | null;
+  purchaseTotal: number | null;
+  status: PaymentStatus | null;
+  method: PaymentMethod | null;
+}
+
+const rs = (n: number) => `Rs ${Math.round(n).toLocaleString("en-US")}`;
+
+function validatePurchases(
+  sheet: Sheet,
+  mapping: string[],
+  ctx: ImportContext,
+  unknownItems: UnknownItems,
+): ValidationResult {
+  const col = (key: string) => mapping.indexOf(key);
+  const get = (r: string[], key: string) => (col(key) >= 0 ? (r[col(key)] ?? "") : "");
+  const recorded = ctx.purchases ?? [];
+  const byNumber = new Map(recorded.map((p) => [p.number.toLowerCase(), p]));
+  const byBill = new Map(
+    recorded
+      .filter((p) => p.reference)
+      .map((p) => [`${p.supplier.toLowerCase()}|${p.reference!.toLowerCase()}`, p]),
+  );
+
+  const drafts = sheet.rows.map((r, i): PurchaseDraft => {
+    const rowNo = i + 2; // header is row 1
+    const problems: string[] = [];
+    const bad: number[] = [];
+    const fail = (message: string, column?: number) => {
+      problems.push(message);
+      if (column !== undefined) bad.push(column);
+    };
+    const dateText = get(r, "date").trim();
+    const date = dateText ? parseDate(dateText) : ctx.today;
+    if (!date) fail("Date isn't a date", 1);
+    const supplier = get(r, "supplier").trim().replace(/\s+/g, " ");
+    if (!supplier) fail("Supplier is missing");
+    else if (supplier.length > 80) fail("Supplier name is too long");
+    const reference = get(r, "reference").trim();
+    if (reference.length > 60) fail("Bill or reference is too long");
+    const purchaseNo = get(r, "purchase").trim();
+    const notes = get(r, "notes").trim().slice(0, 500);
+
+    // The item: a catalogue size, or a custom item when the file or the import says so.
+    const itemText = get(r, "item").trim().replace(/\s+/g, " ");
+    const sizeText = get(r, "size").trim().replace(/\s+/g, " ");
+    const typeText = get(r, "type").trim();
+    const type = typeText ? ITEM_TYPES[norm(typeText)] : undefined;
+    if (typeText && !type) fail("Item type must be Catalogue, Custom or Expense", 3);
+    const customItem = (inventory: boolean): PurchaseDraft["item"] => {
+      const split = sizeText ? { name: itemText, size: sizeText } : splitNameSize(itemText);
+      if (!split.name) return (fail("Item name is missing", 2), null);
+      if (split.name.length > 160) return (fail("Item name is too long", 2), null);
+      if (inventory && !split.size)
+        return (fail("Size or packaging is missing (e.g. Blossom Honey 1kg)", 2), null);
+      return { itemType: "custom", name: split.name, size: split.size.slice(0, 60), inventory };
+    };
+    let item: PurchaseDraft["item"] = null;
+    if (!itemText) fail("Item is missing", 2);
+    else if (type === "custom" || type === "expense") item = customItem(type === "custom");
+    else {
+      const m = matchSize(sizeText ? `${itemText} ${sizeText}` : itemText, ctx.sizes);
+      if ("id" in m) item = { itemType: "catalogue", variantId: m.id, label: m.label };
+      else if (type === "catalogue" || m.ambiguous) fail(m.error, 2);
+      else if (unknownItems === "error")
+        fail(
+          m.error.startsWith("No product")
+            ? "Not in the catalogue. Mark it Custom in an Item type column, or choose to record such items as custom items"
+            : m.error,
+          2,
+        );
+      else item = customItem(unknownItems === "inventory");
+    }
+
+    const qty = parseNumber(get(r, "quantity"));
+    let quantity = 0;
+    if (qty === null) fail("Quantity is missing", 4);
+    else if (Number.isNaN(qty) || qty <= 0) fail("Quantity must be a number above 0", 4);
+    else if (qty > 10_000_000) fail("Quantity is too large", 4);
+    else if (item?.itemType === "catalogue" && !Number.isInteger(qty))
+      fail("Catalogue items are counted in whole units", 4);
+    else quantity = Math.round(qty * 1000) / 1000;
+    const cost = parseNumber(get(r, "unitCost"));
+    let unitCost = 0;
+    if (cost === null) fail("Unit cost is missing", 5);
+    else if (Number.isNaN(cost) || cost < 0) fail("Unit cost must be a number", 5);
+    else if (cost > 100_000_000) fail("Unit cost is too large", 5);
+    else unitCost = Math.round(cost);
+    const lineTotal = Math.round(quantity * unitCost);
+    const given = parseNumber(get(r, "lineTotal"));
+    if (given !== null) {
+      if (Number.isNaN(given)) fail("Line total must be a number");
+      else if (quantity > 0 && cost !== null && Math.abs(Math.round(given) - lineTotal) > 1)
+        fail(
+          `Line total ${rs(given)} isn't ${quantity.toLocaleString("en-US")} × ${rs(unitCost)} = ${rs(lineTotal)}`,
+        );
+    }
+
+    const paid = parseNumber(get(r, "paid"));
+    if (paid !== null && (Number.isNaN(paid) || paid < 0)) fail("Amount paid must be a number");
+    const purchaseTotal = parseNumber(get(r, "purchaseTotal"));
+    if (purchaseTotal !== null && Number.isNaN(purchaseTotal))
+      fail("Purchase total must be a number");
+    const payment = parsePaymentCell(get(r, "payment"));
+    if ("error" in payment) fail(payment.error);
+    const methodText = get(r, "method").trim();
+    const method = methodText ? parsePaymentMethod(methodText) : null;
+    if (methodText && !method)
+      fail(`Payment method must be Cash, Bank transfer, JazzCash, Easypaisa or Cheque`);
+
+    // The same bill twice would add the stock twice.
+    const sameNumber = purchaseNo ? byNumber.get(purchaseNo.toLowerCase()) : undefined;
+    const sameBill =
+      supplier && reference
+        ? byBill.get(`${supplier.toLowerCase()}|${reference.toLowerCase()}`)
+        : undefined;
+    if (sameNumber) fail(`${sameNumber.number} is already recorded`);
+    else if (sameBill)
+      fail(`Bill ${reference} from ${supplier} is already recorded as ${sameBill.number}`);
+
+    return {
+      rowNo,
+      cells: [
+        String(rowNo),
+        dateText || "Today",
+        item?.itemType === "catalogue"
+          ? item.label
+          : item
+            ? [item.name, item.size].filter(Boolean).join(" · ")
+            : itemText || "Empty",
+        item?.itemType === "catalogue"
+          ? "Catalogue"
+          : item
+            ? item.inventory
+              ? "Custom"
+              : "Expense"
+            : typeText || "",
+        get(r, "quantity") || "Empty",
+        get(r, "unitCost") || "Empty",
+      ],
+      bad,
+      problems,
+      group: `${purchaseNo.toLowerCase()}|${date}|${supplier.toLowerCase()}|${reference.toLowerCase()}`,
+      date: date ?? "",
+      supplier,
+      reference,
+      notes,
+      item,
+      unit: get(r, "unit").trim().toLowerCase().slice(0, 20),
+      quantity,
+      unitCost,
+      lineTotal,
+      paid: paid !== null && !Number.isNaN(paid) ? Math.round(paid) : null,
+      purchaseTotal:
+        purchaseTotal !== null && !Number.isNaN(purchaseTotal) ? Math.round(purchaseTotal) : null,
+      status: "status" in payment ? payment.status : null,
+      method: method ?? ("method" in payment ? payment.method : null),
+    };
+  });
+
+  // Per purchase: totals and payment.
+  const groups = new Map<string, PurchaseDraft[]>();
+  for (const d of drafts) groups.set(d.group, [...(groups.get(d.group) ?? []), d]);
+  const payments = new Map<string, { amountPaid: number; method: string }>();
+  // The export repeats the purchase's amount paid on each line; older templates give it per line.
+  const paidPerPurchase = col("purchaseTotal") >= 0;
+  for (const [key, g] of groups) {
+    const broken = g.filter((d) => d.problems.length);
+    if (broken.length) {
+      for (const d of g)
+        if (!d.problems.length)
+          d.problems.push(
+            `Another line of this purchase has an error (row ${broken.map((b) => b.rowNo).join(", ")})`,
+          );
+      continue;
+    }
+    const problem = (() => {
+      const total = g.reduce((s, d) => s + d.lineTotal, 0);
+      const one = <T>(values: (T | null)[]) => [
+        ...new Set(values.filter((v): v is T => v !== null)),
+      ];
+      const totals = one(g.map((d) => d.purchaseTotal));
+      if (totals.length > 1) return "Purchase total differs between lines of this purchase";
+      if (totals.length === 1 && Math.abs(totals[0]! - total) > 1)
+        return `Purchase total ${rs(totals[0]!)} doesn't match its lines (${rs(total)}). Add delivery or cargo as an Expense line.`;
+      const statuses = one(g.map((d) => d.status));
+      if (statuses.length > 1) return "Payment status differs between lines of this purchase";
+      const methods = one(g.map((d) => d.method));
+      if (methods.length > 1) return "Payment method differs between lines of this purchase";
+      const paids = g.map((d) => d.paid).filter((v): v is number => v !== null);
+      let amount: number | null = null;
+      if (paids.length && paidPerPurchase) {
+        if (new Set(paids).size > 1)
+          return "Amount paid differs between lines of this purchase; give the purchase's amount on every line or only the first";
+        amount = paids[0]!;
+      } else if (paids.length) amount = paids.reduce((s, v) => s + v, 0);
+      const status = statuses[0] ?? null;
+      if (status === "paid") {
+        if (amount !== null && amount !== total)
+          return `Marked Paid, but the amount paid (${rs(amount)}) isn't the total (${rs(total)})`;
+        amount = total;
+      } else if (status === "unpaid") {
+        if (amount) return `Marked Unpaid, but ${rs(amount)} is paid`;
+        amount = 0;
+      } else if (status === "partly") {
+        if (amount === null || amount <= 0 || amount >= total)
+          return `Partly paid needs an amount paid above 0 and below the total (${rs(total)})`;
+      } else if (amount !== null && amount > total)
+        return `Amount paid (${rs(amount)}) is more than the total (${rs(total)})`;
+      payments.set(key, {
+        amountPaid: amount ?? 0,
+        method: amount ? (methods[0] ?? "") : "",
+      });
+      return "";
+    })();
+    if (problem) for (const d of g) d.problems.push(problem);
+  }
+
+  const rows: PreviewRow[] = [];
+  const ready: PurchaseImportRow[] = [];
+  const errors: { row: number; message: string }[] = [];
+  for (const d of drafts) {
+    rows.push({ row: d.rowNo, cells: d.cells, bad: d.bad, problem: d.problems[0] ?? "" });
+    const pay = payments.get(d.group);
+    if (d.problems.length || !d.item || !pay) {
+      errors.push({ row: d.rowNo, message: d.problems.join("; ") || "Couldn't be read" });
+      continue;
+    }
+    ready.push({
+      row: d.rowNo,
+      group: d.group,
+      date: d.date,
+      supplier: d.supplier,
+      reference: d.reference,
+      notes: d.notes,
+      itemType: d.item.itemType,
+      variantId: d.item.itemType === "catalogue" ? d.item.variantId : null,
+      name: d.item.itemType === "custom" ? d.item.name : "",
+      size: d.item.itemType === "custom" ? d.item.size : "",
+      unit: d.item.itemType === "custom" ? d.unit : "",
+      inventory: d.item.itemType === "catalogue" || d.item.inventory,
+      quantity: d.quantity,
+      unitCost: d.unitCost,
+      amountPaid: pay.amountPaid,
+      method: pay.method,
+    });
+  }
+
+  const purchases = new Set(ready.map((x) => x.group)).size;
+  const units = ready.filter((x) => x.itemType === "catalogue").reduce((s, x) => s + x.quantity, 0);
+  const custom = ready.filter((x) => x.itemType === "custom").length;
+  const money = ready.reduce((s, x) => s + Math.round(x.quantity * x.unitCost), 0);
+  const summary =
+    `This records ${purchases} ${purchases === 1 ? "purchase" : "purchases"} worth ${rs(money)}` +
+    `, adds ${units.toLocaleString("en-US")} ${units === 1 ? "unit" : "units"} to stock` +
+    (custom
+      ? ` and records ${custom} custom ${custom === 1 ? "item" : "items"}, which don't change stock.`
+      : ".");
+  return {
+    columns: ["Row", "Date", "Item", "Type", "Qty", "Unit cost", "Problem"],
+    grid: "50px 96px 1.6fr 84px 60px 90px 1.4fr",
+    rows,
+    ready: ready as unknown as Record<string, unknown>[],
+    errors,
+    summary,
+  };
 }

@@ -16,6 +16,8 @@ export interface PurchaseRowView {
   supplier: string;
   itemTitle: string;
   itemSub: string;
+  /** Lines that aren't catalogue sizes. */
+  custom: number;
   qty: string;
   costs: string;
   total: string;
@@ -28,6 +30,15 @@ const GRID = {
   gridTemplateColumns:
     "76px 96px minmax(130px,1.2fr) minmax(170px,1.6fr) 56px 104px 96px 104px 72px 40px",
 };
+
+/** Marks purchases with items that aren't in the catalogue. */
+export function CustomPill({ label = "Custom" }: { label?: string }) {
+  return (
+    <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-[#f3e6c4] px-[7px] text-[12px] font-bold text-[#6b4e10]">
+      {label}
+    </span>
+  );
+}
 
 export function PurchasesTable({ rows }: { rows: PurchaseRowView[] }) {
   const [paying, setPaying] = useState<PurchaseRowView | null>(null);
@@ -84,7 +95,10 @@ export function PurchasesTable({ rows }: { rows: PurchaseRowView[] }) {
                 )}
               </span>
               <span role="cell" className="flex min-w-0 flex-col">
-                <span className="truncate font-semibold">{p.itemTitle}</span>
+                <span className="flex min-w-0 items-center gap-[6px]">
+                  <span className="truncate font-semibold">{p.itemTitle}</span>
+                  {p.custom ? <CustomPill /> : null}
+                </span>
                 {p.itemSub ? <span className="text-admin-muted">{p.itemSub}</span> : null}
               </span>
               <span role="cell" className="text-right">
@@ -163,7 +177,7 @@ export function PurchasesTable({ rows }: { rows: PurchaseRowView[] }) {
                 <span className="font-bold whitespace-nowrap">{p.total}</span>
               </span>
               <span className="text-admin-muted text-[14px]">
-                {p.date} · {p.itemTitle}
+                {p.date} · {p.itemTitle} {p.custom ? <CustomPill /> : null}
               </span>
             </Link>
           </li>

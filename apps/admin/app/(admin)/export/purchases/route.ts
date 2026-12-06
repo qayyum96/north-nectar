@@ -7,6 +7,7 @@ import {
   parsePurchaseFilters,
   paymentState,
 } from "@/lib/inventory";
+import { LINE_KIND_LABEL, lineKind } from "@/lib/purchase-items";
 import { type Cell, exportResponse, parseFormat } from "@/lib/table-export";
 
 const COLUMNS = [
@@ -15,12 +16,16 @@ const COLUMNS = [
   "supplier",
   "reference",
   "item",
+  "type",
+  "unit",
   "qty",
   "cost",
   "line",
   "total",
   "paid",
+  "outstanding",
   "status",
+  "method",
 ] as const;
 const HEADERS: Record<(typeof COLUMNS)[number], string> = {
   number: "Purchase",
@@ -28,12 +33,16 @@ const HEADERS: Record<(typeof COLUMNS)[number], string> = {
   supplier: "Supplier",
   reference: "Bill or reference",
   item: "Item",
+  type: "Item type",
+  unit: "Unit",
   qty: "Quantity",
   cost: "Unit cost (PKR)",
   line: "Line total (PKR)",
   total: "Purchase total (PKR)",
   paid: "Amount paid (PKR)",
+  outstanding: "Outstanding (PKR)",
   status: "Payment",
+  method: "Payment method",
 };
 
 /** One row per purchase line. */
@@ -64,8 +73,16 @@ export async function GET(request: Request) {
             return p.supplier?.name ?? "";
           case "reference":
             return p.reference ?? "";
-          case "item":
-            return l.detail ? `${l.description} (${l.detail})` : l.description;
+          case "item": {
+            // Custom items as "Name size", so the file imports back as the same item.
+            const name =
+              l.item_type === "custom" && l.size ? `${l.description} ${l.size}` : l.description;
+            return l.detail ? `${name} (${l.detail})` : name;
+          }
+          case "type":
+            return LINE_KIND_LABEL[lineKind(l)];
+          case "unit":
+            return l.unit ?? "";
           case "qty":
             return l.quantity;
           case "cost":
@@ -76,6 +93,10 @@ export async function GET(request: Request) {
             return p.total;
           case "paid":
             return p.amount_paid;
+          case "outstanding":
+            return Math.max(0, p.total - p.amount_paid);
+          case "method":
+            return p.paid_by ?? "";
           case "status": {
             const s = paymentState(p);
             return s.charAt(0).toUpperCase() + s.slice(1);
@@ -90,7 +111,7 @@ export async function GET(request: Request) {
       slug: "purchases",
       header: cols.map((c) => HEADERS[c]),
       rows,
-      numeric: (["qty", "cost", "line", "total", "paid"] as const)
+      numeric: (["qty", "cost", "line", "total", "paid", "outstanding"] as const)
         .map((c) => cols.indexOf(c))
         .filter((i) => i >= 0),
     },

@@ -194,9 +194,22 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       {
         label: "Total purchased",
         value: formatPkr(p.total),
-        note: `${num(p.count)} ${p.count === 1 ? "purchase" : "purchases"}`,
+        note: [
+          `${num(p.count)} ${p.count === 1 ? "purchase" : "purchases"}`,
+          `catalogue ${formatPkr(p.split.catalogue)}`,
+          p.split.customInventory ? `custom items ${formatPkr(p.split.customInventory)}` : "",
+          p.split.expenses || p.split.delivery
+            ? `expenses ${formatPkr(p.split.expenses + p.split.delivery)}`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
       },
-      { label: "Units bought", value: num(p.units), note: "Products only, packaging excluded" },
+      {
+        label: "Units bought",
+        value: num(p.units),
+        note: "Catalogue items only; custom items and expenses excluded",
+      },
       {
         label: "Unpaid bills",
         value: formatPkr(p.unpaid),
@@ -222,7 +235,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     table = {
       title: "Purchases by supplier",
       exportHref: exportHref("table"),
-      header: ["Supplier", "Purchases", "Units", "Total"],
+      header: ["Supplier", "Purchases", "Catalogue units", "Total"],
       rows: p.bySupplier.map((s) => ({
         key: s.name,
         cells: [s.name, num(s.purchases), num(s.units), formatPkr(s.total)],
