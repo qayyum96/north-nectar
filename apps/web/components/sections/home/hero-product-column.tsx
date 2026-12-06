@@ -116,7 +116,10 @@ export function HeroProductColumn({ cutouts }: { cutouts: readonly Cutout[] }) {
               height={cutout.height}
               alt=""
               sizes="(min-width: 1280px) 272px, (min-width: 1024px) 232px, min(64vw, 240px)"
-              loading={i < 2 ? "eager" : "lazy"}
+              // All load with the page: a waiting product sits outside the clipped column, so a
+              // lazy image would only start loading as it drops in and land empty on live.
+              // The later ones load at low priority so they don't hold up the first two.
+              loading="eager"
               fetchPriority={i < 2 ? "auto" : "low"}
               className="block size-full object-contain"
             />
