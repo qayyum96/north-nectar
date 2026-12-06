@@ -76,7 +76,7 @@ const BADGE: Record<Status, string> = {
   cancelled: "bg-[#ececea] text-[#555555]",
 };
 
-const dateTime = (iso: string, withTime = false) =>
+export const dateTime = (iso: string, withTime = false) =>
   new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Karachi",
     day: "numeric",
@@ -107,10 +107,9 @@ function Notice({ children }: { children: React.ReactNode }) {
 }
 
 /** The signed-in customer's orders (placed with their verified email), newest first. */
-export function MyOrders() {
+export function useMyOrders(): { orders: OrderSummary[] | null; failed: boolean } {
   const [orders, setOrders] = useState<OrderSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
-
   useEffect(() => {
     let active = true;
     void browserSupabase()
@@ -124,33 +123,53 @@ export function MyOrders() {
       active = false;
     };
   }, []);
+  return { orders, failed };
+}
 
+/** Orders that are still on their way (not delivered, cancelled or returned). */
+export const isOpenOrder = (o: OrderSummary) =>
+  o.status === "pending" || o.status === "confirmed" || o.status === "shipped";
+
+export type { OrderSummary };
+
+export function OrdersSkeleton({ rows = 2 }: { rows?: number }) {
+  return (
+    <div aria-busy="true" className="flex flex-col gap-3">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="h-[104px] animate-pulse rounded-[18px] bg-[#efe7d6]" />
+      ))}
+    </div>
+  );
+}
+
+export function NoOrders() {
+  return (
+    <Notice>
+      <p className="m-0 font-bold text-ink">No orders yet with this email.</p>
+      <p className="m-0 mt-1">
+        Ordered with a different email? Sign out and sign in with that one, and your orders will
+        appear here.
+      </p>
+      <Link
+        href="/shop"
+        className={buttonVariants({ variant: "primary", size: "sm", className: "mt-4" })}
+      >
+        Shop all products
+      </Link>
+    </Notice>
+  );
+}
+
+/** All of the customer's orders. */
+export function MyOrders() {
+  const { orders, failed } = useMyOrders();
   if (failed) return <Notice>We couldn&apos;t load your orders. Please refresh the page.</Notice>;
-  if (!orders)
-    return (
-      <div aria-busy="true" className="flex flex-col gap-3">
-        {[0, 1].map((i) => (
-          <div key={i} className="h-[104px] animate-pulse rounded-[18px] bg-[#efe7d6]" />
-        ))}
-      </div>
-    );
-  if (orders.length === 0)
-    return (
-      <Notice>
-        <p className="m-0 font-bold text-ink">No orders yet with this email.</p>
-        <p className="m-0 mt-1">
-          Ordered with a different email? Sign out and sign in with that one, and your orders will
-          appear here.
-        </p>
-        <Link
-          href="/shop"
-          className={buttonVariants({ variant: "primary", size: "sm", className: "mt-4" })}
-        >
-          Shop all products
-        </Link>
-      </Notice>
-    );
+  if (!orders) return <OrdersSkeleton />;
+  if (orders.length === 0) return <NoOrders />;
+  return <OrderList orders={orders} />;
+}
 
+export function OrderList({ orders }: { orders: OrderSummary[] }) {
   return (
     <ul className="m-0 flex list-none flex-col gap-3 p-0">
       {orders.map((o) => (

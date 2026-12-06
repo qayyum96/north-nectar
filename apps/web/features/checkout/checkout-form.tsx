@@ -20,7 +20,10 @@ import {
   paymentMethodsFor,
 } from "@northnectar/data/commerce-settings";
 import { useCommerceSettings, useReplaceCommerceSettings } from "@/features/cart/commerce-settings";
+import { saveAddress, type SavedAddress } from "@/features/account/data";
+import { formatMobile, normalisePakistanMobile } from "@/lib/commerce/phone";
 import { placeOrder } from "./actions";
+import { useSavedCheckoutDetails } from "./saved-details";
 import { LockIcon } from "./lock-icon";
 import {
   checkoutDefaults,
@@ -44,7 +47,8 @@ export function CheckoutForm() {
   const router = useRouter();
   const hasHydrated = useCartStore((s) => s.hasHydrated);
   const lines = useCartStore((s) => s.lines);
-  const discountCode = useCartStore((s) => s.discountCode);
+  const voucher = useCartStore((s) => s.voucher);
+  const setVoucher = useCartStore((s) => s.setVoucher);
   const clear = useCartStore((s) => s.clear);
   const syncWithCatalog = useCartStore((s) => s.syncWithCatalog);
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -62,6 +66,8 @@ export function CheckoutForm() {
     handleSubmit,
     control,
     setError,
+    getValues,
+    setValue,
     formState: { errors, isSubmitted },
   } = useForm<CheckoutInput, unknown, CheckoutValues>({
     resolver: zodResolver(checkoutSchema),
@@ -86,6 +92,55 @@ export function CheckoutForm() {
     ],
   });
   const address = { city: city === "Other" ? cityOther : city, province };
+
+  // Signed-in customers: fill in their email, number and default address (only empty fields, so
+  // nothing typed is overwritten), and let them switch between saved addresses.
+  const [chosenAddressId, setChosenAddressId] = useState<string | null>(null);
+  const [saveToAccount, setSaveToAccount] = useState(true);
+  const applySavedAddress = (a: SavedAddress) => {
+    const known = (CITIES as readonly string[]).includes(a.city) && a.city !== "Other";
+    const opts = { shouldValidate: isSubmitted } as const;
+    setValue("fullName", a.fullName, opts);
+    setValue("phone", formatMobile(a.phone), opts);
+    setValue("street", a.street, opts);
+    setValue("landmark", a.landmark, opts);
+    setValue("city", (known ? a.city : "Other") as CheckoutInput["city"], opts);
+    setValue("cityOther", known ? "" : a.city, opts);
+    if ((PROVINCES as readonly string[]).includes(a.province))
+      setValue("province", a.province as CheckoutInput["province"], opts);
+    setValue("postalCode", a.postalCode, opts);
+    setChosenAddressId(a.id);
+  };
+  const saved = useSavedCheckoutDetails((saved) => {
+    const fillIfEmpty = (
+      field: "email" | "phone" | "fullName",
+      value: string | null | undefined,
+    ) => {
+      if (value && !String(getValues(field) ?? "").trim()) setValue(field, value);
+    };
+    fillIfEmpty("email", saved.email);
+    const addressEmpty = !getValues("street").trim() && !getValues("city");
+    const preferred = saved.addresses.find((a) => a.isDefault) ?? saved.addresses[0];
+    if (preferred && addressEmpty) {
+      applySavedAddress(preferred);
+    } else if (!preferred && addressEmpty && saved.lastOrder?.shipping_address) {
+      const last = saved.lastOrder.shipping_address;
+      const known = !!last.city && (CITIES as readonly string[]).includes(last.city);
+      if (last.street) setValue("street", last.street);
+      if (last.landmark) setValue("landmark", last.landmark);
+      if (last.city) {
+        setValue("city", (known ? last.city : "Other") as CheckoutInput["city"]);
+        if (!known) setValue("cityOther", last.city);
+      }
+      if (last.province && (PROVINCES as readonly string[]).includes(last.province))
+        setValue("province", last.province as CheckoutInput["province"]);
+      if (last.postalCode) setValue("postalCode", last.postalCode);
+      fillIfEmpty("fullName", last.fullName);
+    }
+    const phone = saved.profile?.phone ?? preferred?.phone ?? saved.lastOrder?.phone ?? null;
+    fillIfEmpty("phone", phone ? formatMobile(normalisePakistanMobile(phone) ?? phone) : null);
+    fillIfEmpty("fullName", saved.profile?.fullName);
+  });
 
   // Remember the delivery city, so the top bar and cart show its free-delivery amount next time.
   const chooseCity = useDeliveryLocation((s) => s.choose);
@@ -143,11 +198,25 @@ export function CheckoutForm() {
         const result = await placeOrder(
           values as CheckoutInput,
           lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })),
-          discountCode,
+          voucher?.code ?? null,
           totals.total,
         );
         if (result.ok) {
           setPlaced(true);
+          // First order from an account with no saved address: keep this one for next time.
+          if (saved && saved.addresses.length === 0 && saveToAccount) {
+            await saveAddress({
+              label: "Home",
+              fullName: values.fullName,
+              phone: normalisePakistanMobile(values.phone) ?? values.phone,
+              street: values.street,
+              landmark: values.landmark,
+              city: values.city === "Other" ? values.cityOther : values.city,
+              province: values.province,
+              postalCode: values.postalCode,
+              isDefault: true,
+            }).catch(() => {});
+          }
           clear();
           router.replace("/order-confirmation");
           return;
@@ -156,6 +225,10 @@ export function CheckoutForm() {
           for (const [field, message] of Object.entries(result.fieldErrors)) {
             setError(field as CheckoutField, { type: "server", message });
           }
+        } else if (result.kind === "voucher") {
+          // The total on screen drops the voucher, so the customer sees the new amount first.
+          setVoucher(null);
+          setFormError(`${result.message} We've removed it, so please check the new total.`);
         } else if (result.kind === "cart") {
           syncWithCatalog(result.catalog);
           // Delivery rates or payment methods may have changed in the admin since the page loaded.
@@ -251,7 +324,9 @@ export function CheckoutForm() {
           className="order-2 flex min-w-0 flex-[1.6_1_560px] flex-col gap-[18px] md:order-none"
         >
           <StepCard n={1} title={copy.contact.title}>
-            <p className="m-0 text-[15px] leading-[1.5] text-[#4d4a40]">{copy.contact.note}</p>
+            <p className="m-0 text-[15px] leading-[1.5] text-[#4d4a40]">
+              {saved ? copy.contact.signedIn(saved.email) : copy.contact.note}
+            </p>
             <div className="grid gap-4 md:grid-cols-2">
               <Field id="co-email" label={copy.contact.email} error={err("email")}>
                 <input
@@ -289,6 +364,32 @@ export function CheckoutForm() {
           </StepCard>
 
           <StepCard n={2} title={copy.address.title}>
+            {saved && saved.addresses.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                <span className="text-[15px] font-bold">{copy.address.saved}</span>
+                <div className="flex flex-wrap gap-2">
+                  {saved.addresses.map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      aria-pressed={chosenAddressId === a.id}
+                      onClick={() => applySavedAddress(a)}
+                      className={cn(
+                        "inline-flex min-h-11 cursor-pointer flex-col items-start justify-center rounded-[12px] border-[1.5px] px-4 py-2 text-left",
+                        chosenAddressId === a.id
+                          ? "border-forest-600 bg-[#eef6ea]"
+                          : "border-[#ddd3bf] bg-white hover:border-forest-600",
+                      )}
+                    >
+                      <span className="text-[14px] font-bold text-ink">{a.label}</span>
+                      <span className="max-w-[220px] truncate text-[13px] text-[#4d4a40]">
+                        {a.street}, {a.city}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             <div className="grid gap-4 md:grid-cols-2">
               <Field id="co-name" label={copy.address.fullName} error={err("fullName")} wide>
                 <input
@@ -378,6 +479,17 @@ export function CheckoutForm() {
                 />
               </Field>
             </div>
+            {saved && saved.addresses.length === 0 ? (
+              <label className="inline-flex cursor-pointer items-center gap-[10px] text-[15px] leading-[1.5]">
+                <input
+                  type="checkbox"
+                  checked={saveToAccount}
+                  onChange={(e) => setSaveToAccount(e.target.checked)}
+                  className="my-[3px] mr-[3px] ml-1 size-5 accent-forest-600"
+                />
+                {copy.address.saveToAccount}
+              </label>
+            ) : null}
           </StepCard>
 
           <StepCard n={3} title={copy.delivery.title}>

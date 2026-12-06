@@ -13,8 +13,10 @@ import {
   paymentMethodsFor,
 } from "@northnectar/data/commerce-settings";
 import { getCommerceSettings } from "@/lib/commerce/settings";
-import { computeTotals, findDiscountCode } from "@/lib/constants/commerce";
+import { computeTotals, type VoucherRule } from "@/lib/constants/commerce";
+import { signedInCustomerEmail } from "@/lib/supabase/customer";
 import { supabaseService } from "@/lib/supabase/server";
+import { checkVoucher, voucherMessages } from "@/features/vouchers/check";
 import { sendOrderPlacedEmails } from "./emails";
 import { rememberOrder } from "./order-cookie";
 import {
@@ -37,6 +39,8 @@ export type PlaceOrderResult =
       /** Current delivery rates and payment methods (the page may have shown older ones). */
       settings: CommerceSettings;
     }
+  /** The voucher can't be used (expired, used up, not this customer's). The cart drops it. */
+  | { ok: false; kind: "voucher"; message: string }
   | { ok: false; kind: "error"; message: string };
 
 /**
@@ -46,7 +50,7 @@ export type PlaceOrderResult =
 export async function placeOrder(
   details: CheckoutInput,
   cartLines: OrderLineInput[],
-  discountCode: string | null,
+  voucherCode: string | null,
   expectedTotal: number,
 ): Promise<PlaceOrderResult> {
   const parsed = checkoutSchema.safeParse(details);
@@ -108,7 +112,31 @@ export async function placeOrder(
   }
 
   const subtotal = lines.reduce((sum, l) => sum + l.lineTotal, 0);
-  const code = findDiscountCode(discountCode)?.code ?? null;
+
+  // The voucher is checked again here with the order email (per-customer limits), and a personal
+  // voucher also needs the customer signed in with that email. The database re-checks usage
+  // limits inside the order transaction.
+  let voucher: VoucherRule | null = null;
+  if (typeof voucherCode === "string" && voucherCode.trim()) {
+    const checked = await checkVoucher(voucherCode, values.email);
+    if (!checked.ok) {
+      return { ok: false, kind: "voucher", message: voucherMessages[checked.reason] };
+    }
+    if (checked.voucher.personal) {
+      const signedIn = await signedInCustomerEmail();
+      if (signedIn !== values.email.trim().toLowerCase()) {
+        return {
+          ok: false,
+          kind: "voucher",
+          message: signedIn
+            ? "This voucher is for another email. Use the email of your account at checkout."
+            : voucherMessages.SIGN_IN,
+        };
+      }
+    }
+    voucher = checked.voucher;
+  }
+
   const totals = computeTotals({
     settings,
     city,
@@ -116,8 +144,10 @@ export async function placeOrder(
     subtotal,
     deliveryMethodId: delivery.id,
     paymentMethodId: payment.id,
-    discountCode: code,
+    voucher,
   });
+  // Only record the code when it actually gave a discount (its minimum order was reached).
+  const code = voucher && totals.discount > 0 ? voucher.code : null;
   if (totals.total !== expectedTotal) {
     return {
       ok: false,
@@ -201,6 +231,13 @@ export async function placeOrder(
             : checkoutContent.errors.unavailable,
         catalog: fresh,
         settings,
+      };
+    }
+    if (reason === "VOUCHER_USED_UP" || reason === "VOUCHER_INVALID") {
+      return {
+        ok: false,
+        kind: "voucher",
+        message: reason === "VOUCHER_USED_UP" ? voucherMessages.USED_UP : voucherMessages.NOT_FOUND,
       };
     }
     if (reason === "TOO_MANY_ORDERS") {

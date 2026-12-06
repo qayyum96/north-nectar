@@ -1,5 +1,5 @@
-import { Breadcrumbs } from "@/components/layout/breadcrumbs";
-import { AccountOrderView } from "@/features/account/account-view";
+import { IntentLink as Link } from "@/components/ui/intent-link";
+import { OrderDetail } from "@/features/account/orders";
 import { buildMetadata } from "@/lib/seo/metadata";
 
 type Props = { params: Promise<{ number: string }> };
@@ -19,16 +19,14 @@ export default async function AccountOrderPage({ params }: Props) {
   const { number } = await params;
   const upper = number.toUpperCase().replace(/[^A-Z0-9-]/g, "");
   return (
-    <section className="bg-[#faf7f0] px-4 pt-[22px] pb-16 md:px-8 md:pt-9 md:pb-24">
-      <div className="mx-auto flex max-w-[1100px] flex-col gap-6">
-        <Breadcrumbs
-          items={[
-            { name: "My account", path: "/account" },
-            { name: `Order #${upper}`, path: `/account/orders/${upper}` },
-          ]}
-        />
-        <AccountOrderView number={upper} />
-      </div>
-    </section>
+    <div className="flex flex-col gap-4">
+      <Link
+        href="/account/orders"
+        className="text-[15px] font-bold text-forest-600 hover:underline"
+      >
+        ← All orders
+      </Link>
+      <OrderDetail number={upper} />
+    </div>
   );
 }

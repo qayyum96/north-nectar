@@ -29,6 +29,13 @@ export const NAV: NavGroup[] = [
     items: [
       { label: "Orders", href: "/orders", icon: "orders", badge: "orders", phase: 2 },
       { label: "Customers", href: "/customers", icon: "customers", phase: 2 },
+      {
+        label: "Vouchers",
+        href: "/vouchers",
+        icon: "voucher",
+        roles: ["owner", "manager"],
+        phase: 2,
+      },
     ],
   },
   {

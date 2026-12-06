@@ -103,38 +103,41 @@ export function paymentBadges(settings: CommerceSettings): string[] {
 }
 
 /* ------------------------------------------------------------------------------------------------
- * Discount codes
+ * Vouchers (created in the admin, checked on the server; see features/vouchers)
  * ---------------------------------------------------------------------------------------------- */
 
-export interface DiscountCode {
-  /** What the customer types (matched case-insensitively). */
+/** A voucher's rule as the server returned it when the customer applied the code. */
+export interface VoucherRule {
+  /** Upper case, as stored. */
   code: string;
+  /** Short description, e.g. "10% off your next order" (may be empty). */
+  title: string;
   type: "percent" | "fixed";
   /** Percentage (1 to 100) or a fixed amount in PKR. */
   value: number;
-  /** Optional minimum subtotal for the code to apply. */
-  minSubtotal?: number;
+  /** The voucher gives nothing until the subtotal reaches this. */
+  minSubtotal: number;
+  /** Optional cap for percent vouchers, in PKR. */
+  maxDiscount: number | null;
+  /** Made for one customer (their email). */
+  personal: boolean;
 }
 
-/**
- * Active discount codes. Empty for now, so the cart reports every code as invalid. Add entries here
- * (or move them to Supabase) and the cart, checkout and server totals pick them up automatically.
- */
-export const discountCodes: DiscountCode[] = [];
-
-export function findDiscountCode(code: string | null | undefined): DiscountCode | null {
-  const wanted = code?.trim().toUpperCase();
-  if (!wanted) return null;
-  return discountCodes.find((d) => d.code.toUpperCase() === wanted) ?? null;
-}
-
-/** Discount for a subtotal, or 0 when the code is unknown or its minimum isn't met. */
-export function discountAmount(code: string | null | undefined, subtotal: number): number {
-  const discount = findDiscountCode(code);
-  if (!discount || subtotal < (discount.minSubtotal ?? 0)) return 0;
-  const raw =
-    discount.type === "percent" ? Math.round((subtotal * discount.value) / 100) : discount.value;
+/** Discount for a subtotal: 0 when there is no voucher or its minimum order isn't met. */
+export function voucherDiscount(voucher: VoucherRule | null | undefined, subtotal: number): number {
+  if (!voucher || subtotal <= 0 || subtotal < voucher.minSubtotal) return 0;
+  let raw =
+    voucher.type === "percent" ? Math.round((subtotal * voucher.value) / 100) : voucher.value;
+  if (voucher.maxDiscount != null) raw = Math.min(raw, voucher.maxDiscount);
   return Math.min(subtotal, Math.max(0, raw));
+}
+
+/** "10% off" / "Rs 500 off", with the cap when there is one. */
+export function voucherValueLabel(v: Pick<VoucherRule, "type" | "value" | "maxDiscount">): string {
+  if (v.type === "fixed") return `Rs ${v.value.toLocaleString("en-PK")} off`;
+  return v.maxDiscount != null
+    ? `${v.value}% off, up to Rs ${v.maxDiscount.toLocaleString("en-PK")}`
+    : `${v.value}% off`;
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -158,7 +161,7 @@ export function computeTotals({
   subtotal,
   deliveryMethodId = "standard",
   paymentMethodId = "cod",
-  discountCode,
+  voucher,
   city,
   province,
 }: {
@@ -166,11 +169,11 @@ export function computeTotals({
   subtotal: number;
   deliveryMethodId?: DeliveryMethod["id"];
   paymentMethodId?: PaymentMethod["id"];
-  discountCode?: string | null;
+  voucher?: VoucherRule | null;
   city?: string | null;
   province?: string | null;
 }): Totals {
-  const discount = discountAmount(discountCode, subtotal);
+  const discount = voucherDiscount(voucher, subtotal);
   const afterDiscount = subtotal - discount;
   const options = deliveryOptions(settings, { city, province, amount: afterDiscount });
   const delivery = (options.find((o) => o.id === deliveryMethodId) ?? options[0]!).fee;

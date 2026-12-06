@@ -1,13 +1,12 @@
 "use client";
 
 import type { CartLine } from "@northnectar/types";
-import { cn, formatPkr } from "@northnectar/ui";
+import { formatPkr } from "@northnectar/ui";
 import Image from "next/image";
 import Link from "next/link";
-import { useState, type FormEvent, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { FloatingLeaf } from "@/components/decor/floating-leaf";
 import { cartContent } from "@/content/cart";
-import { findDiscountCode } from "@/lib/constants/commerce";
 import { images } from "@/lib/images";
 import { productPath } from "@/lib/routes";
 import { siteConfig } from "@/lib/seo/config";
@@ -17,6 +16,7 @@ import { FreeDeliveryProgress } from "./free-delivery-progress";
 import { PaymentBadges } from "./payment-badges";
 import { useCartStore } from "./store";
 import { useCartTotals } from "./use-cart-totals";
+import { VoucherForm } from "@/features/vouchers/voucher-form";
 
 const copy = cartContent.page;
 
@@ -168,7 +168,7 @@ export function CartPageContent({ popular }: { popular: ReactNode }) {
           label={copy.summary.delivery}
           value={totals.delivery === 0 ? copy.summary.free : formatPkr(totals.delivery)}
         />
-        <DiscountForm />
+        <VoucherForm />
         <div className="flex items-baseline justify-between border-t border-[#ece4d3] pt-[14px]">
           <span className="text-[17px] font-bold">{copy.summary.total}</span>
           <span className="font-display text-[32px] leading-[1.5] font-bold uppercase">
@@ -256,74 +256,5 @@ function CartRow({ line }: { line: CartLine }) {
         </svg>
       </button>
     </li>
-  );
-}
-
-/** Discount code entry. Codes are checked against the config (none exist yet). */
-function DiscountForm() {
-  const code = useCartStore((s) => s.discountCode);
-  const setDiscountCode = useCartStore((s) => s.setDiscountCode);
-  const [value, setValue] = useState("");
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const applied = findDiscountCode(code);
-
-  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const match = findDiscountCode(value);
-    if (match) {
-      setDiscountCode(match.code);
-      setValue("");
-      setMessage({ ok: true, text: copy.summary.appliedCode(match.code) });
-    } else {
-      setMessage({ ok: false, text: copy.summary.invalidCode });
-    }
-  };
-
-  return (
-    <form onSubmit={onSubmit} noValidate className="flex flex-col gap-[6px]">
-      <label htmlFor="discount-code" className="text-[14px] leading-[1.5] font-bold">
-        {copy.summary.codeLabel}
-      </label>
-      <div className="flex gap-2">
-        <input
-          id="discount-code"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder={copy.summary.codePlaceholder}
-          autoComplete="off"
-          aria-describedby={message ? "discount-code-msg" : undefined}
-          className="h-12 min-w-0 flex-1 rounded-[10px] border border-[#ddd3bf] bg-white px-[14px] text-[15px] placeholder:text-[#736c5a]"
-        />
-        <button
-          type="submit"
-          className="h-[46px] cursor-pointer rounded-[10px] border-0 bg-[#efe7d6] px-[18px] text-[15px] font-bold text-ink hover:bg-[#e5dbc4]"
-        >
-          {copy.summary.apply}
-        </button>
-      </div>
-      {applied ? (
-        <p className="m-0 flex items-center justify-between text-[14px] text-[#1f6b3a]">
-          {copy.summary.appliedCode(applied.code)}
-          <button
-            type="button"
-            onClick={() => {
-              setDiscountCode(null);
-              setMessage(null);
-            }}
-            className="cursor-pointer font-bold underline"
-          >
-            {copy.summary.remove}
-          </button>
-        </p>
-      ) : message ? (
-        <p
-          id="discount-code-msg"
-          role="status"
-          className={cn("m-0 text-[14px]", message.ok ? "text-[#1f6b3a]" : "text-[#8a4513]")}
-        >
-          {message.text}
-        </p>
-      ) : null}
-    </form>
   );
 }

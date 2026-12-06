@@ -15,6 +15,7 @@ export const ICONS = {
   reports: "M4 20V10M10 20V4M16 20v-7M22 20H2",
   store: "M4 9l1-5h14l1 5M4 9v11h16V9M4 9h16M9 20v-6h6v6",
   payments: "M3 6h18v12H3zM3 10h18M7 15h3",
+  voucher: "M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4zM14 7v2M14 11v2M14 15v2",
   shipping: "M3 7h11v9H3zM14 10h4l3 3v3h-7z",
   team: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 19a6 6 0 0 1 12 0M17 11a3 3 0 1 0 0-6M21 19a6 6 0 0 0-4-5.6",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5",

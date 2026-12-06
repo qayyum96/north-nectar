@@ -23,6 +23,7 @@ export const checkoutContent = {
   contact: {
     title: "Contact",
     note: "Checking out as a guest. No account needed.",
+    signedIn: (email: string) => `Signed in as ${email}. Your order will show in My Account.`,
     email: "Email for your receipt",
     phone: "Mobile number",
     whatsapp: "Send me order updates on WhatsApp",
@@ -36,6 +37,8 @@ export const checkoutContent = {
     landmarkPlaceholder: "Near ...",
     city: "City",
     cityOther: "City name",
+    saved: "Your saved addresses",
+    saveToAccount: "Save this address to my account for next time",
     province: "Province",
     postalCode: "Postal code",
     select: "Select",

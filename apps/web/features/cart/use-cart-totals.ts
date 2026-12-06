@@ -17,14 +17,14 @@ export function useCartTotals(
   const settings = useCommerceSettings();
   const subtotal = useCartStore(selectSubtotal);
   const count = useCartStore(selectCount);
-  const discountCode = useCartStore((s) => s.discountCode);
+  const voucher = useCartStore((s) => s.voucher);
   return {
     ...computeTotals({
       settings,
       subtotal,
       deliveryMethodId,
       paymentMethodId,
-      discountCode,
+      voucher,
       city: address?.city,
       province: address?.province,
     }),

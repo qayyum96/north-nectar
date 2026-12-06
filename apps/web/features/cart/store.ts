@@ -2,11 +2,11 @@ import type { CartLine } from "@northnectar/types";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { trackAddToCart } from "@/lib/analytics/track";
-import { commerceConfig } from "@/lib/constants/commerce";
+import { commerceConfig, type VoucherRule } from "@/lib/constants/commerce";
 import type { VariantCatalog } from "@/lib/commerce/variant-catalog";
 
 /**
- * Cart state. Only `lines` and `discountCode` are persisted (localStorage key "nn-cart"); drawer state is per tab.
+ * Cart state. Only `lines` and `voucher` are persisted (localStorage key "nn-cart"); drawer state is per tab.
  * Persistence uses `skipHydration` so the server render and the first client render match.
  * <CartProvider> rehydrates after mount.
  *
@@ -17,15 +17,18 @@ export interface CartState {
   lines: CartLine[];
   isOpen: boolean;
   hasHydrated: boolean;
-  /** Applied discount code (validated against the config when totals are computed). */
-  discountCode: string | null;
+  /**
+   * Applied voucher: the rule the server returned when the code was applied. Totals use it in the
+   * browser; the order Server Action checks the code again and recomputes everything.
+   */
+  voucher: VoucherRule | null;
   /** Shown once after a sync removed or re-priced items. Not persisted. */
   notice: string | null;
   addItem: (line: Omit<CartLine, "quantity">, quantity?: number) => void;
   setQuantity: (variantId: string, quantity: number) => void;
   removeItem: (variantId: string) => void;
   clear: () => void;
-  setDiscountCode: (code: string | null) => void;
+  setVoucher: (voucher: VoucherRule | null) => void;
   syncWithCatalog: (catalog: VariantCatalog) => void;
   dismissNotice: () => void;
   openDrawer: () => void;
@@ -41,7 +44,7 @@ export const useCartStore = create<CartState>()(
       lines: [],
       isOpen: false,
       hasHydrated: false,
-      discountCode: null,
+      voucher: null,
       notice: null,
       addItem: (line, quantity = 1) => {
         trackAddToCart(line.variantId, quantity);
@@ -65,8 +68,8 @@ export const useCartStore = create<CartState>()(
         })),
       removeItem: (variantId) =>
         set((state) => ({ lines: state.lines.filter((l) => l.variantId !== variantId) })),
-      clear: () => set({ lines: [], discountCode: null }),
-      setDiscountCode: (discountCode) => set({ discountCode }),
+      clear: () => set({ lines: [], voucher: null }),
+      setVoucher: (voucher) => set({ voucher }),
       dismissNotice: () => set({ notice: null }),
       syncWithCatalog: (catalog) =>
         set((state) => {
@@ -110,9 +113,14 @@ export const useCartStore = create<CartState>()(
     }),
     {
       name: "nn-cart",
-      version: 1,
+      // v2: the voucher rule replaced the bare discount code (no code was ever valid in v1).
+      version: 2,
+      migrate: (persisted) => ({
+        lines: (persisted as { lines?: CartLine[] } | null)?.lines ?? [],
+        voucher: null,
+      }),
       storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({ lines: state.lines, discountCode: state.discountCode }),
+      partialize: (state) => ({ lines: state.lines, voucher: state.voucher }),
       skipHydration: true,
       onRehydrateStorage: () => () => {
         useCartStore.setState({ hasHydrated: true });
