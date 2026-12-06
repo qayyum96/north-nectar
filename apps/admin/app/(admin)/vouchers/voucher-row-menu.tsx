@@ -7,6 +7,7 @@ import { RowMenu } from "@/components/menus";
 import { useToast } from "@/components/toast";
 import { buttonStyles } from "@/components/ui";
 import { deleteVoucher, setVoucherActive } from "./actions";
+import type { VoucherCatalog } from "./scope-picker";
 import { VoucherDialog, type VoucherFormValues } from "./voucher-dialog";
 
 export function VoucherRowMenu({
@@ -15,7 +16,9 @@ export function VoucherRowMenu({
   active,
   used,
   initial,
+  catalog,
 }: {
+  catalog: VoucherCatalog;
   id: string;
   code: string;
   active: boolean;
@@ -93,6 +96,7 @@ export function VoucherRowMenu({
         <VoucherDialog
           open
           onClose={() => setEditing(false)}
+          catalog={catalog}
           id={id}
           initial={initial}
           used={used}

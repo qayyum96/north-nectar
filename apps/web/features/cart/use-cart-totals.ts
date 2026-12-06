@@ -18,10 +18,16 @@ export function useCartTotals(
   const subtotal = useCartStore(selectSubtotal);
   const count = useCartStore(selectCount);
   const voucher = useCartStore((s) => s.voucher);
+  const lines = useCartStore((s) => s.lines);
   return {
     ...computeTotals({
       settings,
       subtotal,
+      lines: lines.map((l) => ({
+        productId: l.productId,
+        variantId: l.variantId,
+        lineTotal: l.unitPrice * l.quantity,
+      })),
       deliveryMethodId,
       paymentMethodId,
       voucher,

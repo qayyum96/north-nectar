@@ -5,8 +5,8 @@ import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { cartContent } from "@/content/cart";
 import { loadMyVouchers, type MyVoucher } from "@/features/account/data";
 import { useCustomer } from "@/features/account/use-customer";
-import { selectSubtotal, useCartStore } from "@/features/cart/store";
-import { voucherValueLabel } from "@/lib/constants/commerce";
+import { useCartStore } from "@/features/cart/store";
+import { voucherScopeLabel, voucherSubtotal, voucherValueLabel } from "@/lib/constants/commerce";
 import { applyVoucher } from "./actions";
 
 const copy = cartContent.page.summary;
@@ -18,7 +18,7 @@ const copy = cartContent.page.summary;
 export function VoucherForm() {
   const voucher = useCartStore((s) => s.voucher);
   const setVoucher = useCartStore((s) => s.setVoucher);
-  const subtotal = useCartStore(selectSubtotal);
+  const lines = useCartStore((s) => s.lines);
   const [value, setValue] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -47,7 +47,17 @@ export function VoucherForm() {
     apply(value);
   };
 
-  const shortBy = voucher ? voucher.minSubtotal - subtotal : 0;
+  // Only the items the voucher is for count towards its minimum order.
+  const counted = voucherSubtotal(
+    voucher,
+    lines.map((l) => ({
+      productId: l.productId,
+      variantId: l.variantId,
+      lineTotal: l.unitPrice * l.quantity,
+    })),
+  );
+  const scopeLabel = voucher ? voucherScopeLabel(voucher.scope) : null;
+  const shortBy = voucher ? voucher.minSubtotal - counted : 0;
 
   return (
     <div className="flex flex-col gap-[6px]">
@@ -69,8 +79,13 @@ export function VoucherForm() {
               {copy.remove}
             </button>
           </p>
-          {shortBy > 0 ? (
-            <p className="m-0 text-[14px] text-[#8a4513]">{copy.addMore(formatPkr(shortBy))}</p>
+          {scopeLabel ? <p className="m-0 text-[14px] text-[#2e5a3c]">{scopeLabel}</p> : null}
+          {lines.length > 0 && counted === 0 ? (
+            <p className="m-0 text-[14px] text-[#8a4513]">{copy.nothingCounts}</p>
+          ) : shortBy > 0 ? (
+            <p className="m-0 text-[14px] text-[#8a4513]">
+              {scopeLabel ? copy.addMoreOf(formatPkr(shortBy)) : copy.addMore(formatPkr(shortBy))}
+            </p>
           ) : null}
         </div>
       ) : (

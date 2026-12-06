@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { useCartStore } from "@/features/cart/store";
 import { applyVoucher } from "@/features/vouchers/actions";
-import { voucherValueLabel } from "@/lib/constants/commerce";
+import { voucherScopeLabel, voucherValueLabel } from "@/lib/constants/commerce";
 import type { MyVoucher } from "./data";
 import { dateTime } from "./orders";
 
@@ -25,6 +25,7 @@ export function VoucherCard({
   const [copied, setCopied] = useState(false);
 
   const terms = [
+    voucherScopeLabel(voucher.scope),
     voucher.minSubtotal > 0
       ? `On orders over ${formatPkr(voucher.minSubtotal)}`
       : "No minimum order",

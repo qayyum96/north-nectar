@@ -4,6 +4,7 @@ import { Card, EmptyState, PageBody, PageHeader, StatusBadge, tableStyles } from
 import { requireStaff } from "@/lib/auth";
 import { formatPkr, plural } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
+import type { VoucherCatalog } from "./scope-picker";
 import { AddVoucherButton, type VoucherFormValues } from "./voucher-dialog";
 import { VoucherRowMenu } from "./voucher-row-menu";
 
@@ -27,6 +28,10 @@ interface VoucherRow {
   show_in_account: boolean;
   active: boolean;
   created_at: string;
+  applies_to: "all" | "include" | "exclude";
+  scope_category_ids: string[];
+  scope_product_ids: string[];
+  exclude_sale_items: boolean;
 }
 
 /** A date in Pakistan time: "7 Dec 2026" (or "2026-12-07" for the edit form). */
@@ -70,7 +75,28 @@ const toForm = (v: VoucherRow): VoucherFormValues => ({
   customerEmail: v.customer_email ?? "",
   showInAccount: v.show_in_account,
   active: v.active,
+  appliesTo: v.applies_to,
+  categoryIds: v.scope_category_ids,
+  productIds: v.scope_product_ids,
+  excludeSale: v.exclude_sale_items,
 });
+
+/** "Only Dry Fruits", "All except Shilajit", "All products": what the table shows. */
+function scopeText(v: VoucherRow, catalog: VoucherCatalog): string {
+  const names = [
+    ...catalog.categories.filter((c) => v.scope_category_ids.includes(c.id)).map((c) => c.name),
+    ...catalog.products.filter((p) => v.scope_product_ids.includes(p.id)).map((p) => p.name),
+  ];
+  const list =
+    names.length <= 2 ? names.join(", ") : `${names[0]}, ${names[1]} +${names.length - 2} more`;
+  const base =
+    v.applies_to === "include"
+      ? `Only ${list}`
+      : v.applies_to === "exclude"
+        ? `All except ${list}`
+        : "All products";
+  return v.exclude_sale_items ? `${base} · not on sale items` : base;
+}
 
 export default async function VouchersPage() {
   await requireStaff(["owner", "manager"]);
@@ -78,11 +104,49 @@ export default async function VouchersPage() {
   const { data } = await supabase
     .from("vouchers")
     .select(
-      "id, code, title, type, value, min_subtotal, max_discount, starts_at, expires_at, usage_limit, per_customer_limit, customer_email, show_in_account, active, created_at",
+      "id, code, title, type, value, min_subtotal, max_discount, starts_at, expires_at, usage_limit, per_customer_limit, customer_email, show_in_account, active, created_at, applies_to, scope_category_ids, scope_product_ids, exclude_sale_items",
     )
     .order("created_at", { ascending: false })
     .returns<VoucherRow[]>();
   const vouchers = data ?? [];
+
+  // Categories and products for the "Applies to" picker, and sizes on sale now.
+  const [{ data: cats }, { data: prods }, { data: sizes }] = await Promise.all([
+    supabase
+      .from("categories")
+      .select("id, name")
+      .order("sort_order")
+      .order("name")
+      .returns<{ id: string; name: string }[]>(),
+    supabase
+      .from("products")
+      .select("id, name, short_name, category_id, status")
+      .order("name")
+      .returns<
+        {
+          id: string;
+          name: string;
+          short_name: string | null;
+          category_id: string;
+          status: string;
+        }[]
+      >(),
+    supabase
+      .from("product_variants")
+      .select("price, compare_at_price")
+      .not("compare_at_price", "is", null)
+      .returns<{ price: number; compare_at_price: number }[]>(),
+  ]);
+  const catalog: VoucherCatalog = {
+    categories: cats ?? [],
+    products: (prods ?? []).map((p) => ({
+      id: p.id,
+      name: p.short_name || p.name,
+      categoryId: p.category_id,
+      draft: p.status !== "active",
+    })),
+    saleSizes: (sizes ?? []).filter((s) => s.compare_at_price > s.price).length,
+  };
 
   // Uses and discount given per code (cancelled orders don't count, matching the shop's limits).
   const usage = new Map<string, { uses: number; given: number }>();
@@ -116,7 +180,7 @@ export default async function VouchersPage() {
         crumbs={[{ label: "Sales" }, { label: "Vouchers" }]}
         title="Vouchers"
         subtitle={`${plural(vouchers.length, "voucher")} · ${activeCount} active · ${formatPkr(totalGiven)} given in discounts`}
-        actions={<AddVoucherButton />}
+        actions={<AddVoucherButton catalog={catalog} />}
       />
       <PageBody>
         <Card className="overflow-hidden p-0">
@@ -162,6 +226,7 @@ export default async function VouchersPage() {
                         </span>
                         <span role="cell" className="flex min-w-0 flex-col">
                           <span className="font-semibold">{discountLabel(v)}</span>
+                          <span className="text-admin-muted truncate">{scopeText(v, catalog)}</span>
                           <span className="text-admin-muted">
                             {v.min_subtotal
                               ? `Orders over ${formatPkr(v.min_subtotal)}`
@@ -204,6 +269,7 @@ export default async function VouchersPage() {
                             active={v.active}
                             used={u.uses}
                             initial={toForm(v)}
+                            catalog={catalog}
                           />
                         </span>
                       </div>
@@ -223,7 +289,8 @@ export default async function VouchersPage() {
                       <span className="flex min-w-0 flex-col gap-1">
                         <span className="font-mono font-bold">{v.code}</span>
                         <span className="text-admin-muted text-[14px]">
-                          {discountLabel(v)} · {v.customer_email ?? "Everyone"} · used {u.uses}
+                          {discountLabel(v)} · {scopeText(v, catalog)} ·{" "}
+                          {v.customer_email ?? "Everyone"} · used {u.uses}
                           {v.usage_limit ? `/${v.usage_limit}` : ""}
                         </span>
                         <StatusBadge status={status.key} label={status.label} />
@@ -234,6 +301,7 @@ export default async function VouchersPage() {
                         active={v.active}
                         used={u.uses}
                         initial={toForm(v)}
+                        catalog={catalog}
                       />
                     </li>
                   );

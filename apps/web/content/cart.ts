@@ -39,6 +39,9 @@ export const cartContent = {
       appliedCode: (code: string) => `${code} applied`,
       /** Shown while the cart is below the voucher's minimum order. */
       addMore: (amount: string) => `Add ${amount} more to use this voucher.`,
+      /** The voucher is for some products only: the amount counts those. */
+      addMoreOf: (amount: string) => `Add ${amount} more of these items to use this voucher.`,
+      nothingCounts: "None of the items in your cart count for this voucher yet.",
       yourVouchers: "Your vouchers",
       total: "Total",
       checkout: "Checkout securely",

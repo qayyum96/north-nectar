@@ -8,6 +8,7 @@ import { Icon } from "@/components/icon";
 import { useToast } from "@/components/toast";
 import { Field, SelectBox, Switch, buttonStyles, fieldStyles } from "@/components/ui";
 import { type VoucherInput, saveVoucher } from "./actions";
+import { ScopePicker, type VoucherCatalog } from "./scope-picker";
 
 export type VoucherFormValues = Omit<VoucherInput, "id">;
 
@@ -26,6 +27,10 @@ const EMPTY: VoucherFormValues = {
   customerEmail: "",
   showInAccount: true,
   active: true,
+  appliesTo: "all",
+  categoryIds: [],
+  productIds: [],
+  excludeSale: false,
 };
 
 /** "NN-7K3QPA": easy to read aloud (no 0/O or 1/I). */
@@ -42,9 +47,12 @@ export function VoucherDialog({
   id,
   initial,
   used = 0,
+  catalog,
 }: {
   open: boolean;
   onClose: () => void;
+  /** Categories and products to choose from. */
+  catalog: VoucherCatalog;
   id?: string;
   initial?: VoucherFormValues;
   /** Times used: a used voucher keeps its code. */
@@ -167,7 +175,14 @@ export function VoucherDialog({
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           <Field label="Discount type" htmlFor="vou-type">
-            <SelectBox id="vou-type" value={v.type} onChange={set("type")}>
+            <SelectBox
+              id="vou-type"
+              value={v.type}
+              // A new type empties the amount: "10" means 10% but Rs 10 as a fixed amount.
+              onChange={(e) =>
+                setV({ ...v, type: e.target.value as VoucherFormValues["type"], value: "" })
+              }
+            >
               <option value="percent">Percentage (%)</option>
               <option value="fixed">Fixed amount (Rs)</option>
             </SelectBox>
@@ -180,8 +195,8 @@ export function VoucherDialog({
             ? input(
                 "maxDiscount",
                 "Max discount (Rs)",
-                { inputMode: "numeric", placeholder: "No cap" },
-                "Optional cap",
+                { inputMode: "numeric", placeholder: "e.g. 1000" },
+                "Required, so big orders can't get a huge discount",
               )
             : input(
                 "minSubtotal",
@@ -198,6 +213,64 @@ export function VoucherDialog({
               "Products total, before delivery",
             )
           : null}
+
+        <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+          <legend className={cn(fieldStyles.label, "mb-[6px]")}>Applies to</legend>
+          {(
+            [
+              ["all", "All products"],
+              ["include", "Only some categories or products"],
+              ["exclude", "All products except some"],
+            ] as const
+          ).map(([value, label]) => (
+            <label key={value} className="flex cursor-pointer items-center gap-2 text-[14px]">
+              <input
+                type="radio"
+                name="vou-applies"
+                checked={v.appliesTo === value}
+                onChange={() => setV({ ...v, appliesTo: value })}
+                className="accent-forest-600"
+              />
+              {label}
+            </label>
+          ))}
+          {v.appliesTo !== "all" ? (
+            <div className="flex flex-col gap-[6px] pt-1">
+              <span className="text-admin-muted text-[14px]">
+                {v.appliesTo === "include"
+                  ? "The discount and minimum order count only these items."
+                  : "These items never get the discount or count towards the minimum."}
+              </span>
+              <ScopePicker
+                catalog={catalog}
+                categoryIds={v.categoryIds}
+                productIds={v.productIds}
+                onChange={(next) => {
+                  setV({ ...v, ...next });
+                  if (errors.scope) setErrors(({ scope: _scope, ...rest }) => rest);
+                }}
+                invalid={Boolean(errors.scope)}
+              />
+              {errors.scope ? (
+                <span className="text-[14px] text-[#b42318]">{errors.scope}</span>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="mt-1 flex items-center justify-between gap-3 rounded-[12px] bg-[#f7f6f3] p-3">
+            <span className="flex flex-col">
+              <span className="text-[14px] font-semibold">Skip items already on sale</span>
+              <span className="text-admin-muted text-[13px]">
+                Sizes with a &quot;was&quot; price don&apos;t get the discount ({catalog.saleSizes}{" "}
+                {catalog.saleSizes === 1 ? "size is" : "sizes are"} on sale now).
+              </span>
+            </span>
+            <Switch
+              label="Skip items already on sale"
+              checked={v.excludeSale}
+              onChange={(excludeSale) => setV({ ...v, excludeSale })}
+            />
+          </div>
+        </fieldset>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {input("startsOn", "Starts on", { type: "date" }, "Empty = starts now")}
@@ -286,7 +359,7 @@ export function VoucherDialog({
   );
 }
 
-export function AddVoucherButton() {
+export function AddVoucherButton({ catalog }: { catalog: VoucherCatalog }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -294,7 +367,7 @@ export function AddVoucherButton() {
         <Icon name="plus" size={16} />
         Create voucher
       </button>
-      {open ? <VoucherDialog open onClose={() => setOpen(false)} /> : null}
+      {open ? <VoucherDialog open onClose={() => setOpen(false)} catalog={catalog} /> : null}
     </>
   );
 }

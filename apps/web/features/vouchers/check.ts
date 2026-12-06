@@ -1,5 +1,5 @@
 import "server-only";
-import type { VoucherRule } from "@/lib/constants/commerce";
+import type { VoucherRule, VoucherScope } from "@/lib/constants/commerce";
 import { supabaseService } from "@/lib/supabase/server";
 
 export type VoucherFailure =
@@ -45,7 +45,10 @@ export async function checkVoucher(code: string, email: string | null): Promise<
     return { ok: false, reason: "ERROR" };
   }
   const result = data as
-    | { ok: true; voucher: VoucherRule & { maxDiscount: number | null } }
+    | {
+        ok: true;
+        voucher: VoucherRule & { maxDiscount: number | null; scope?: Partial<VoucherScope> };
+      }
     | { ok: false; reason: VoucherFailure };
   if (!result.ok) return { ok: false, reason: result.reason };
   const v = result.voucher;
@@ -59,6 +62,16 @@ export async function checkVoucher(code: string, email: string | null): Promise<
       minSubtotal: Number(v.minSubtotal ?? 0),
       maxDiscount: v.maxDiscount == null ? null : Number(v.maxDiscount),
       personal: Boolean(v.personal),
+      scope: {
+        appliesTo:
+          v.scope?.appliesTo === "include" || v.scope?.appliesTo === "exclude"
+            ? v.scope.appliesTo
+            : "all",
+        names: (v.scope?.names ?? []).map(String),
+        productIds: (v.scope?.productIds ?? []).map(String),
+        excludeSale: Boolean(v.scope?.excludeSale),
+        saleVariantIds: (v.scope?.saleVariantIds ?? []).map(String),
+      },
     },
   };
 }

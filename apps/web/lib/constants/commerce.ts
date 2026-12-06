@@ -121,9 +121,81 @@ export interface VoucherRule {
   maxDiscount: number | null;
   /** Made for one customer (their email). */
   personal: boolean;
+  /** Which items count. Missing on carts saved before vouchers could target products: all. */
+  scope?: VoucherScope;
 }
 
-/** Discount for a subtotal: 0 when there is no voucher or its minimum order isn't met. */
+/** The products a voucher counts, as voucher_check resolved them (categories become products). */
+export interface VoucherScope {
+  /** all: every product. include: only `productIds`. exclude: all except `productIds`. */
+  appliesTo: "all" | "include" | "exclude";
+  /** The chosen categories and products, for messages ("On Herbal Roots only"). */
+  names: string[];
+  productIds: string[];
+  /** Sizes already on sale (compare-at price above price) don't count. */
+  excludeSale: boolean;
+  saleVariantIds: string[];
+}
+
+/** A cart or order line, as far as vouchers care. */
+export interface VoucherLine {
+  productId: string;
+  variantId: string;
+  lineTotal: number;
+}
+
+/** Whether a line counts towards the voucher. */
+export function voucherCounts(voucher: VoucherRule, line: Omit<VoucherLine, "lineTotal">): boolean {
+  const scope = voucher.scope;
+  if (!scope) return true;
+  if (scope.excludeSale && scope.saleVariantIds.includes(line.variantId)) return false;
+  if (scope.appliesTo === "include") return scope.productIds.includes(line.productId);
+  if (scope.appliesTo === "exclude") return !scope.productIds.includes(line.productId);
+  return true;
+}
+
+/** Total of the lines the voucher counts: its discount and minimum order use this amount. */
+export function voucherSubtotal(
+  voucher: VoucherRule | null | undefined,
+  lines: VoucherLine[],
+): number {
+  if (!voucher) return 0;
+  return lines.reduce((sum, l) => sum + (voucherCounts(voucher, l) ? l.lineTotal : 0), 0);
+}
+
+/** "Dry Fruits", "Dry Fruits and Shilajit", "Dry Fruits, Shilajit or 2 more" (`word` joins). */
+function listNames(names: string[], word: "and" | "or"): string {
+  if (names.length <= 2) return names.join(` ${word} `);
+  if (names.length === 3) return `${names[0]}, ${names[1]} ${word} ${names[2]}`;
+  return `${names[0]}, ${names[1]} ${word} ${names.length - 2} more`;
+}
+
+/**
+ * Which items a voucher is for, in words: "On Dry Fruits only", "Not on Shilajit, Ephedra or
+ * sale items", "Not on sale items". Null when it counts every item.
+ */
+export function voucherScopeLabel(
+  scope: Pick<VoucherScope, "appliesTo" | "names" | "excludeSale"> | null | undefined,
+): string | null {
+  if (!scope) return null;
+  const { names } = scope;
+  if (scope.appliesTo === "include" && names.length) {
+    const list = listNames(names, "and");
+    return scope.excludeSale ? `On ${list} only, not on sale items` : `On ${list} only`;
+  }
+  if (scope.appliesTo === "exclude" && names.length) {
+    // "Not on A, B or sale items": sale items join the list as its last entry.
+    if (!scope.excludeSale) return `Not on ${listNames(names, "or")}`;
+    const shown = names.length > 3 ? [names[0], names[1], `${names.length - 2} more`] : [...names];
+    return `Not on ${shown.join(", ")} or sale items`;
+  }
+  return scope.excludeSale ? "Not on sale items" : null;
+}
+
+/**
+ * Discount on the amount the voucher counts (`voucherSubtotal`; the whole subtotal for vouchers on
+ * every item): 0 when there is no voucher or its minimum order isn't met.
+ */
 export function voucherDiscount(voucher: VoucherRule | null | undefined, subtotal: number): number {
   if (!voucher || subtotal <= 0 || subtotal < voucher.minSubtotal) return 0;
   let raw =
@@ -159,6 +231,7 @@ export interface Totals {
 export function computeTotals({
   settings,
   subtotal,
+  lines,
   deliveryMethodId = "standard",
   paymentMethodId = "cod",
   voucher,
@@ -167,13 +240,15 @@ export function computeTotals({
 }: {
   settings: CommerceSettings;
   subtotal: number;
+  /** The lines, so a voucher for some products only discounts those. */
+  lines: VoucherLine[];
   deliveryMethodId?: DeliveryMethod["id"];
   paymentMethodId?: PaymentMethod["id"];
   voucher?: VoucherRule | null;
   city?: string | null;
   province?: string | null;
 }): Totals {
-  const discount = voucherDiscount(voucher, subtotal);
+  const discount = voucherDiscount(voucher, voucherSubtotal(voucher, lines));
   const afterDiscount = subtotal - discount;
   const options = deliveryOptions(settings, { city, province, amount: afterDiscount });
   const delivery = (options.find((o) => o.id === deliveryMethodId) ?? options[0]!).fee;

@@ -31,7 +31,7 @@ const schema = z
     type: z.enum(["percent", "fixed"]),
     value: z.string().trim().regex(/^\d+$/, "Enter a whole number"),
     minSubtotal: z.string().trim().regex(/^\d*$/, "Enter a whole number"),
-    maxDiscount: optionalInt("Enter a whole number above 0, or leave empty"),
+    maxDiscount: optionalInt("Enter a whole number above 0"),
     startsOn: z
       .string()
       .trim()
@@ -46,6 +46,10 @@ const schema = z
     customerEmail: z.string().trim().toLowerCase().max(160),
     showInAccount: z.boolean(),
     active: z.boolean(),
+    appliesTo: z.enum(["all", "include", "exclude"]),
+    categoryIds: z.array(z.string().trim().min(1).max(64)).max(100),
+    productIds: z.array(z.string().trim().min(1).max(64)).max(500),
+    excludeSale: z.boolean(),
   })
   .superRefine((v, ctx) => {
     const value = Number(v.value);
@@ -53,6 +57,19 @@ const schema = z
       ctx.addIssue({ code: "custom", path: ["value"], message: "Between 1 and 100" });
     if (v.type === "fixed" && (value < 1 || value > 1_000_000))
       ctx.addIssue({ code: "custom", path: ["value"], message: "Enter an amount above 0" });
+    // A percentage with no cap can give away a fortune on a bulk order.
+    if (v.type === "percent" && !v.maxDiscount)
+      ctx.addIssue({
+        code: "custom",
+        path: ["maxDiscount"],
+        message: "Required for % vouchers, e.g. 1000",
+      });
+    if (v.appliesTo !== "all" && v.categoryIds.length + v.productIds.length === 0)
+      ctx.addIssue({
+        code: "custom",
+        path: ["scope"],
+        message: "Choose at least one category or product",
+      });
     if (v.audience === "customer" && !z.string().email().safeParse(v.customerEmail).success)
       ctx.addIssue({
         code: "custom",
@@ -92,6 +109,26 @@ export async function saveVoucher(input: VoucherInput): Promise<VoucherResult> {
   }
   const v = parsed.data;
   const supabase = await createClient();
+  const categoryIds = v.appliesTo === "all" ? [] : [...new Set(v.categoryIds)];
+  const productIds = v.appliesTo === "all" ? [] : [...new Set(v.productIds)];
+
+  // The chosen categories and products must exist (the lists are ids, not foreign keys).
+  if (categoryIds.length > 0) {
+    const { count } = await supabase
+      .from("categories")
+      .select("id", { count: "exact", head: true })
+      .in("id", categoryIds);
+    if (count !== categoryIds.length)
+      return { ok: false, error: "A chosen category no longer exists. Please choose again." };
+  }
+  if (productIds.length > 0) {
+    const { count } = await supabase
+      .from("products")
+      .select("id", { count: "exact", head: true })
+      .in("id", productIds);
+    if (count !== productIds.length)
+      return { ok: false, error: "A chosen product no longer exists. Please choose again." };
+  }
 
   if (v.id) {
     // Usage is counted by code, so a used voucher keeps its code.
@@ -125,6 +162,10 @@ export async function saveVoucher(input: VoucherInput): Promise<VoucherResult> {
     customer_email: v.audience === "customer" ? v.customerEmail : null,
     show_in_account: v.audience === "customer" ? true : v.showInAccount,
     active: v.active,
+    applies_to: v.appliesTo,
+    scope_category_ids: categoryIds,
+    scope_product_ids: productIds,
+    exclude_sale_items: v.excludeSale,
   };
   const { error } = v.id
     ? await supabase.from("vouchers").update(row).eq("id", v.id)

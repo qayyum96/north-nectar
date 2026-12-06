@@ -38,6 +38,8 @@ export type PlaceOrderResult =
       catalog: VariantCatalog;
       /** Current delivery rates and payment methods (the page may have shown older ones). */
       settings: CommerceSettings;
+      /** The voucher as it is now (its products may have changed since it was applied). */
+      voucher?: VoucherRule | null;
     }
   /** The voucher can't be used (expired, used up, not this customer's). The cart drops it. */
   | { ok: false; kind: "voucher"; message: string }
@@ -142,6 +144,7 @@ export async function placeOrder(
     city,
     province: values.province,
     subtotal,
+    lines,
     deliveryMethodId: delivery.id,
     paymentMethodId: payment.id,
     voucher,
@@ -155,6 +158,7 @@ export async function placeOrder(
       message: checkoutContent.errors.priceChanged,
       catalog,
       settings,
+      voucher,
     };
   }
 

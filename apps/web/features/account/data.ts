@@ -1,6 +1,7 @@
 "use client";
 
 import { browserSupabase } from "@/lib/supabase/browser";
+import type { VoucherScope } from "@/lib/constants/commerce";
 
 /*
  * The signed-in customer's own data, loaded in the browser. Orders and vouchers come from
@@ -25,6 +26,8 @@ export interface MyVoucher {
   personal: boolean;
   /** Uses left for this customer (null = no limit). */
   usesLeft: number | null;
+  /** Which items it is for (see voucherScopeLabel). */
+  scope: Pick<VoucherScope, "appliesTo" | "names" | "excludeSale">;
 }
 
 export async function loadMyVouchers(): Promise<MyVoucher[]> {
@@ -40,6 +43,11 @@ export async function loadMyVouchers(): Promise<MyVoucher[]> {
     expiresAt: (r.expires_at as string | null) ?? null,
     personal: Boolean(r.personal),
     usesLeft: r.uses_left == null ? null : Number(r.uses_left),
+    scope: {
+      appliesTo: r.applies_to === "include" || r.applies_to === "exclude" ? r.applies_to : "all",
+      names: Array.isArray(r.scope_names) ? r.scope_names.map(String) : [],
+      excludeSale: Boolean(r.exclude_sale),
+    },
   }));
 }
 

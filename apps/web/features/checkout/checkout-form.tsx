@@ -233,6 +233,8 @@ export function CheckoutForm() {
           syncWithCatalog(result.catalog);
           // Delivery rates or payment methods may have changed in the admin since the page loaded.
           replaceSettings(result.settings);
+          // So may the voucher's products: use the rule the server applied.
+          if (result.voucher !== undefined) setVoucher(result.voucher);
           setFormError(result.message);
         } else {
           setFormError(result.message);
