@@ -16,7 +16,6 @@ export const homeContent = {
     lead: "Sea buckthorn, wild thyme tea and more from Gilgit-Baltistan. Gathered by hand, naturally dried and sourced direct from the valleys, then delivered to your door anywhere in Pakistan.",
     primaryCta: { label: "Shop the harvest", href: "/shop" },
     secondaryCta: { label: "Our story", href: "/about" },
-    socialProof: "Loved across Pakistan",
     trustNote: "Cash on delivery nationwide",
     /** Decorative images inside the headline ("Picked in [img] the Himalayas [img] for you."). */
     chips: [images.home.showcaseSeaBuckthorn, images.home.harvestBasket],
@@ -119,42 +118,8 @@ export const homeContent = {
     photos: [images.home.harvestBasket, images.home.valleyFlatlay],
   },
 
-  /**
-   * PLACEHOLDER testimonials from the mockup. While `isPlaceholder` is true they are shown only on
-   * development and preview builds, never in production, because publishing invented reviews
-   * would mislead customers. Replace with real, verifiable reviews and set isPlaceholder: false.
-   */
-  reviews: {
-    eyebrow: "Customer reviews",
-    title: "Loved across Pakistan",
-    isPlaceholder: true,
-    items: [
-      {
-        title: "Genuine quality",
-        quote: "The shilajit is the real thing. Packed well and arrived in three days.",
-        name: "Usman T.",
-        city: "Rawalpindi",
-        image: { src: "/images/products/product-shilajit-resin.webp", alt: "Shilajit Resin" },
-      },
-      {
-        title: "Fresh and well packed",
-        quote: "Sea buckthorn arrived fresh and sealed. Tangy and lovely with yogurt.",
-        name: "Hamza A.",
-        city: "Lahore",
-        image: {
-          src: "/images/products/product-sea-buckthorn-berries.webp",
-          alt: "Sea Buckthorn Berries",
-        },
-      },
-      {
-        title: "Easy cash on delivery",
-        quote: "Paid on delivery and the apricots reached Karachi in four days.",
-        name: "Mehwish K.",
-        city: "Karachi",
-        image: { src: "/images/products/product-dried-apricots.webp", alt: "Dried Apricots" },
-      },
-    ],
-  },
+  /** The reviews themselves come from customers (lib/reviews.ts). */
+  reviews: { eyebrow: "Customer reviews", title: "What our customers say" },
 
   wholesale: {
     eyebrow: "For businesses",

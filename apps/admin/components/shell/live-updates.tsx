@@ -12,8 +12,8 @@ type LiveResponse = LiveData & { token: string | null; expiresAt: number };
 const CHECK_OFFLINE_MS = 15_000;
 const CHECK_ONLINE_MS = 60_000;
 
-/** Lists that show the new order or message themselves, so they reload when one arrives. */
-const LIST_PAGES = ["/", "/orders", "/messages"];
+/** Lists that show the new order, message or review themselves, so they reload when one arrives. */
+const LIST_PAGES = ["/", "/orders", "/messages", "/reviews"];
 
 const newest = (d: LiveData) => d.notifications[0]?.at ?? "";
 const signature = (d: LiveData) =>
@@ -21,7 +21,7 @@ const signature = (d: LiveData) =>
 
 /**
  * Keeps the bell, the sidebar counts and the open list up to date without reloading the page. The
- * database signals "something changed" when an order or message is added or updated (a private
+ * database signals "something changed" when an order, message or review is added or updated (a private
  * Supabase Realtime channel that only staff can join, carrying no data) and the page then asks /live
  * for the current figures. It also checks by itself every so often, and when the tab is opened again,
  * in case the connection dropped. Renders nothing.

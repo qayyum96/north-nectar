@@ -17,6 +17,7 @@ import type {
   WithContext,
 } from "schema-dts";
 import { commerceConfig } from "@/lib/constants/commerce";
+import { type Review, summarise } from "@/lib/reviews";
 import { postPath, productPath } from "@/lib/routes";
 import { absoluteUrl, activeSocialLinks, siteConfig } from "./config";
 
@@ -229,6 +230,25 @@ function variantOffer(product: Product, variant: ProductVariant, shipping?: Ship
   };
 }
 
+function reviewFacts(reviews: Review[]) {
+  if (reviews.length === 0) return {};
+  const { average, count } = summarise(reviews);
+  return {
+    aggregateRating: {
+      "@type": "AggregateRating" as const,
+      ratingValue: average,
+      reviewCount: count,
+    },
+    review: reviews.slice(0, 5).map((r) => ({
+      "@type": "Review" as const,
+      author: { "@type": "Person" as const, name: r.name },
+      datePublished: r.date.slice(0, 10),
+      reviewBody: r.body,
+      reviewRating: { "@type": "Rating" as const, ratingValue: r.rating, bestRating: 5 },
+    })),
+  };
+}
+
 /**
  * Product structured data.
  * - One variant: a Product with a single Offer.
@@ -236,12 +256,13 @@ function variantOffer(product: Product, variant: ProductVariant, shipping?: Ship
  *   Google's recommended pattern for size variants.
  * - Quote-only (bulk) products: a Product without offers, because there is no public price.
  *
- * No aggregateRating is emitted until real, verifiable reviews exist.
+ * The rating and reviews are only the approved ones from customers, as shown on the page.
  */
 export function productJsonLd(
   product: Product,
   category?: Pick<Category, "name"> | null,
   shipping?: ShippingFacts,
+  reviews: Review[] = [],
 ): WithContext<ProductSchema> | WithContext<ProductGroup> {
   const url = absoluteUrl(productPath(product.slug));
   const imagesAbs = product.images.map((img) => absoluteUrl(img.src));
@@ -253,6 +274,7 @@ export function productJsonLd(
     brand: { "@type": "Brand" as const, name: siteConfig.name },
     ...(category ? { category: category.name } : {}),
     countryOfOrigin: { "@type": "Country" as const, name: "Pakistan" },
+    ...reviewFacts(reviews),
   };
 
   if (product.purchaseMode === "quote" || product.variants.length === 0) {

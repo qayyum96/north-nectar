@@ -12,7 +12,6 @@ export const productContent = {
     { label: "Himalayan sourcing", icon: images.icons.himalayanSourcingGreen },
     { label: "Carefully selected", icon: images.icons.carefullySelectedGreen },
   ],
-  socialProof: "Loved by customers across Pakistan",
   related: { eyebrow: "Pairs well with", title: "You may also like" },
   whatsappLabel: "Prefer WhatsApp? Order on",
 };

@@ -298,7 +298,8 @@ export function DeleteOrdersDialog({
         )}
         <p className="m-0">
           <strong>This can&apos;t be undone.</strong> The {one ? "order" : "orders"}, items and
-          timeline are removed, also from your sales totals and the customer&apos;s account.
+          timeline are removed, also from your sales totals and the customer&apos;s account. Reviews
+          written from {it} are deleted too.
         </p>
         {paid > 0 ? (
           <p className="m-0 rounded-[10px] bg-[#fde8e6] px-3 py-[10px] text-[#9b2c22]">

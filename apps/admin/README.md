@@ -59,6 +59,8 @@ lib/               auth, Supabase clients, dashboard queries, Pakistan-time help
 - **Exports:** CSV, Excel (.xlsx, written without extra libraries) and PDF (a print view; choose
   "Save as PDF").
 - **Messages:** opening a message marks it read; the sidebar badge counts unread messages.
+- **Reviews** (owner and manager): customers review products from a delivered order in My Account.
+  Nothing shows on the website until it is approved here; an edited review waits again.
   Replies open prefilled in WhatsApp or your email app. Sending email from the admin comes once a
   domain and the free Resend plan are set up.
 - Orders and Customers have no Import button: the import wizard covers products, purchases and stock.

@@ -14,7 +14,7 @@ import { WholesaleBand } from "@/components/sections/home/wholesale-band";
 import { homeContent } from "@/content/home";
 import { getPosts } from "@/lib/blog";
 import { catalog } from "@/lib/catalog";
-import { showPlaceholderContent } from "@/lib/env";
+import { getReviews, summarise } from "@/lib/reviews";
 import { siteConfig } from "@/lib/seo/config";
 import { buildMetadata } from "@/lib/seo/metadata";
 
@@ -29,6 +29,9 @@ export const metadata = buildMetadata({
 });
 
 const ROW = 4;
+
+/** Reviews on the home page. The section appears once there are enough to fill the row. */
+const REVIEWS = 3;
 
 const MAX_CATEGORY_TABS = 3;
 
@@ -73,11 +76,12 @@ function bestSellerTabs(
 const sentenceCase = (text: string) => text.charAt(0) + text.slice(1).toLowerCase();
 
 export default async function HomePage() {
-  const [products, categories, newArrivals, posts] = await Promise.all([
+  const [products, categories, newArrivals, posts, reviews] = await Promise.all([
     catalog.getProducts({ sort: "best-selling" }),
     catalog.getCategories(),
     catalog.getNewArrivals(),
     getPosts(),
+    getReviews(),
   ]);
   const bySlug = (slug: string) => products.find((p) => p.slug === slug) ?? null;
 
@@ -99,13 +103,22 @@ export default async function HomePage() {
     .slice(0, 2)
     .map((p, i) => ({ ...p, tone: i === 0 ? "peach" : "dark" }));
 
-  const reviewsVisible = !homeContent.reviews.isPlaceholder || showPlaceholderContent;
+  // The newest reviews of 4 and 5 stars for products on sale. The average always counts every review.
+  const rating = summarise(reviews);
+  const highlights = reviews
+    .filter((r) => r.rating >= 4)
+    .flatMap((review) => {
+      const product = products.find((p) => p.id === review.productId);
+      return product ? [{ review, product }] : [];
+    })
+    .slice(0, REVIEWS);
+  const showReviews = highlights.length === REVIEWS;
 
   return (
     <>
       <HomeHero
         announcementProduct={bySlug(homeContent.hero.announcement.productSlug)}
-        showSocialProof={reviewsVisible}
+        rating={showReviews ? rating : null}
       />
       <StoryShowcase />
       <Marquee />
@@ -129,7 +142,7 @@ export default async function HomePage() {
         viewAll={{ label: "View all products", href: "/shop" }}
       />
       <OriginSplit />
-      <Reviews visible={reviewsVisible} />
+      {showReviews ? <Reviews items={highlights} rating={rating} /> : null}
       <BlogTeaser
         posts={posts}
         photoFor={(post) =>

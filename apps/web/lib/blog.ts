@@ -1,7 +1,7 @@
 import "server-only";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { ImageAsset } from "@northnectar/types";
 import { cache } from "react";
+import { publicSupabase } from "@/lib/supabase/public";
 
 /** A published article (table public.posts, written in the admin under Blog). */
 export interface BlogPost {
@@ -33,22 +33,6 @@ interface PostRow {
   seo: { title?: string; description?: string } | null;
 }
 
-let client: SupabaseClient | null = null;
-
-/**
- * Public (anon) client: row level security only returns posts that are published and whose
- * publish date has passed, so drafts and scheduled posts can never reach the website.
- * Null when the shop runs on seed data without Supabase.
- */
-function db(): SupabaseClient | null {
-  if (client) return client;
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (process.env.CATALOG_SOURCE !== "supabase" || !url || !key) return null;
-  client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-  return client;
-}
-
 function toPost(row: PostRow): BlogPost {
   return {
     id: row.id,
@@ -68,9 +52,13 @@ function toPost(row: PostRow): BlogPost {
 const COLUMNS =
   "id, slug, title, excerpt, body, cover_image, related_products, author, published_at, updated_at, seo";
 
-/** Published posts, newest first. Empty (never throws) if the database can't be reached. */
+/**
+ * Published posts, newest first. Row level security only returns posts whose publish date has passed,
+ * so drafts and scheduled posts can never reach the website. Empty (never throws) if the database
+ * can't be reached.
+ */
 export const getPosts = cache(async (): Promise<BlogPost[]> => {
-  const supabase = db();
+  const supabase = publicSupabase();
   if (!supabase) return [];
   const { data, error } = await supabase
     .from("posts")

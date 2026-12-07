@@ -6,10 +6,10 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { signOut } from "@/app/(auth)/actions";
-import { Icon } from "@/components/icon";
+import { Icon, type IconName } from "@/components/icon";
 import { ToastProvider } from "@/components/toast";
 import type { NavGroup } from "@/lib/nav";
-import type { LiveData } from "@/lib/notifications";
+import type { LiveData, LiveNotification } from "@/lib/notifications";
 import { LiveUpdates } from "./live-updates";
 
 export interface ShellProps {
@@ -20,6 +20,19 @@ export interface ShellProps {
   storefrontUrl: string;
   children: ReactNode;
 }
+
+/** What a sidebar count means, for screen readers. */
+const BADGE_WORDS: Record<keyof LiveData["counts"], string> = {
+  orders: "to confirm",
+  messages: "unread",
+  reviews: "to approve",
+};
+
+const KIND_ICON: Record<LiveNotification["kind"], IconName> = {
+  order: "orders",
+  message: "messages",
+  review: "star",
+};
 
 const isActive = (href: string, pathname: string) =>
   href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
@@ -65,10 +78,7 @@ function Sidebar({
                 {count > 0 ? (
                   <span className="h-5 min-w-[22px] rounded-full bg-[#dfe7dc] px-[7px] text-center text-[14px] leading-5 font-semibold text-[#1d4a2c]">
                     {count}
-                    <span className="sr-only">
-                      {" "}
-                      {item.badge === "orders" ? "to confirm" : "unread"}
-                    </span>
+                    <span className="sr-only"> {item.badge ? BADGE_WORDS[item.badge] : null}</span>
                   </span>
                 ) : null}
               </Link>
@@ -268,7 +278,7 @@ export function AdminShell({ nav, live: loaded, staff, storefrontUrl, children }
                             className="hover:bg-admin-panel flex gap-3 px-4 py-3"
                           >
                             <span className="mt-[2px] grid size-8 shrink-0 place-items-center rounded-full bg-[#eef3ec] text-forest-600">
-                              <Icon name={n.kind === "order" ? "orders" : "messages"} size={16} />
+                              <Icon name={KIND_ICON[n.kind]} size={16} />
                             </span>
                             <span className="flex min-w-0 flex-1 flex-col">
                               <span className="flex justify-between gap-2">

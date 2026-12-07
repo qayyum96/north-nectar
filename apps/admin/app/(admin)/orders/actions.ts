@@ -13,6 +13,7 @@ import {
   type WhatsappKind,
   whatsappText,
 } from "@/lib/orders";
+import { revalidateStorefront } from "@/lib/revalidate";
 import { createClient } from "@/lib/supabase/server";
 
 export type ActionResult =
@@ -177,11 +178,18 @@ export async function deleteOrders(input: z.input<typeof deleteInput>): Promise<
   const parsed = deleteInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Please select the orders again." };
   const supabase = await createClient();
+  // Reviews go with their order, so the website has to drop the published ones.
+  const { count: published } = await supabase
+    .from("product_reviews")
+    .select("id", { count: "exact", head: true })
+    .in("order_id", parsed.data.orderIds)
+    .eq("status", "approved");
   const { data, error } = await supabase.rpc("admin_delete_orders", {
     p_orders: parsed.data.orderIds,
     p_restock: parsed.data.restock,
   });
   if (error) return { ok: false, error: friendlyError(error.message) };
+  if (published) after(() => revalidateStorefront());
   const n = Number(data);
   return { ok: true, message: n === 1 ? "Order deleted" : `${n} orders deleted` };
 }

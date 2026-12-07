@@ -6,6 +6,7 @@ import Image from "next/image";
 import { IntentLink as Link } from "@/components/ui/intent-link";
 import { useEffect, useState } from "react";
 import { useCartStore } from "@/features/cart/store";
+import { MyReview, type OwnReview } from "@/features/reviews/my-review";
 import { browserSupabase } from "@/lib/supabase/browser";
 
 type Status = "pending" | "confirmed" | "shipped" | "delivered" | "returned" | "cancelled";
@@ -32,6 +33,8 @@ interface OrderLine {
   variant_id: string | null;
   product_id: string | null;
   product_slug: string | null;
+  /** The customer's own review of this product. */
+  review: OwnReview | null;
 }
 
 interface OrderDetailData {
@@ -328,6 +331,17 @@ export function OrderDetail({ number }: { number: string }) {
   };
   const a = order.shipping_address;
   const paid = order.payment_status === "paid";
+  // Once per product, also when the order has two sizes of it.
+  const canReview = (l: OrderLine, i: number) =>
+    order.status === "delivered" &&
+    l.product_id !== null &&
+    l.product_slug !== null &&
+    order.lines.findIndex((x) => x.product_id === l.product_id) === i;
+  const saveReview = (productId: string, review: OwnReview) =>
+    setOrder({
+      ...order,
+      lines: order.lines.map((l) => (l.product_id === productId ? { ...l, review } : l)),
+    });
 
   return (
     <div className="flex flex-col gap-6">
@@ -357,28 +371,41 @@ export function OrderDetail({ number }: { number: string }) {
         >
           <ul className="m-0 flex list-none flex-col gap-4 p-0">
             {order.lines.map((l, i) => (
-              <li key={`${l.name}-${l.variant_label}-${i}`} className="flex items-center gap-4">
-                <span className="relative size-16 flex-none overflow-hidden rounded-[12px] bg-[#f1e9da]">
-                  {l.image ? (
-                    <Image src={l.image} alt="" fill sizes="64px" className="object-cover" />
-                  ) : null}
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  {l.product_slug ? (
-                    <Link
-                      href={`/products/${l.product_slug}`}
-                      className="font-bold text-ink hover:text-forest-600"
-                    >
-                      {l.name}
-                    </Link>
-                  ) : (
-                    <span className="font-bold text-ink">{l.name}</span>
-                  )}
-                  <span className="text-[14px] text-[#6a665a]">
-                    {l.variant_label} · {l.quantity} × {formatPkr(l.unit_price)}
+              <li key={`${l.name}-${l.variant_label}-${i}`} className="flex flex-col gap-3">
+                <div className="flex items-center gap-4">
+                  <span className="relative size-16 flex-none overflow-hidden rounded-[12px] bg-[#f1e9da]">
+                    {l.image ? (
+                      <Image src={l.image} alt="" fill sizes="64px" className="object-cover" />
+                    ) : null}
                   </span>
-                </span>
-                <span className="font-semibold text-ink">{formatPkr(l.line_total)}</span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    {l.product_slug ? (
+                      <Link
+                        href={`/products/${l.product_slug}`}
+                        className="font-bold text-ink hover:text-forest-600"
+                      >
+                        {l.name}
+                      </Link>
+                    ) : (
+                      <span className="font-bold text-ink">{l.name}</span>
+                    )}
+                    <span className="text-[14px] text-[#6a665a]">
+                      {l.variant_label} · {l.quantity} × {formatPkr(l.unit_price)}
+                    </span>
+                  </span>
+                  <span className="font-semibold text-ink">{formatPkr(l.line_total)}</span>
+                </div>
+                {canReview(l, i) ? (
+                  <MyReview
+                    orderNumber={order.number}
+                    productId={l.product_id!}
+                    productName={l.name}
+                    customerName={a.fullName ?? ""}
+                    city={a.city}
+                    review={l.review}
+                    onSaved={(review) => saveReview(l.product_id!, review)}
+                  />
+                ) : null}
               </li>
             ))}
           </ul>

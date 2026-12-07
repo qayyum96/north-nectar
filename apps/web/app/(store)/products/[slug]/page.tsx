@@ -20,9 +20,11 @@ import {
 } from "@/features/products/detail/product-purchase";
 import { ProductGrid } from "@/features/products/product-grid";
 import { toPurchasable } from "@/features/products/purchasable";
+import { ProductReviews } from "@/features/reviews/product-reviews";
+import { Stars } from "@/features/reviews/stars";
 import { catalog } from "@/lib/catalog";
 import { getCommerceSettings } from "@/lib/commerce/settings";
-import { showPlaceholderContent } from "@/lib/env";
+import { getReviews, reviewCount, summarise } from "@/lib/reviews";
 import { categoryPath, productPath } from "@/lib/routes";
 import { productJsonLd, type ShippingFacts } from "@/lib/seo/json-ld";
 import { buildMetadata } from "@/lib/seo/metadata";
@@ -92,11 +94,13 @@ export default async function ProductPage({ params }: Props) {
     notFound();
   }
 
-  const [categories, related, settings] = await Promise.all([
+  const [categories, related, settings, reviews] = await Promise.all([
     catalog.getCategories(),
     catalog.getRelatedProducts(product, 4),
     getCommerceSettings(),
+    getReviews(product.id),
   ]);
+  const rating = summarise(reviews);
   const category = categories.find((c) => c.id === product.categoryId) ?? null;
   const totalStock = product.variants.reduce((sum, v) => sum + v.stock, 0);
   const purchasable = toPurchasable(product);
@@ -117,7 +121,7 @@ export default async function ProductPage({ params }: Props) {
 
   return (
     <>
-      <JsonLd data={productJsonLd(product, category, shippingFacts(settings))} />
+      <JsonLd data={productJsonLd(product, category, shippingFacts(settings), reviews)} />
       {firstVariant ? (
         <TrackViewItem
           item={{
@@ -165,17 +169,15 @@ export default async function ProductPage({ params }: Props) {
                 </p>
               ) : null}
 
-              {showPlaceholderContent ? (
-                <p className="m-0 inline-flex items-center gap-2 text-[15px] leading-[23px] text-[#4d4a40]">
-                  <span
-                    role="img"
-                    aria-label="Rated 5 out of 5"
-                    className="tracking-[2px] text-[#f4a12e]"
-                  >
-                    ★★★★★
-                  </span>
-                  {productContent.socialProof}
-                </p>
+              {rating.count > 0 ? (
+                <a
+                  href="#reviews"
+                  className="inline-flex items-center gap-2 self-start text-[15px] leading-[23px] text-[#4d4a40] hover:underline"
+                >
+                  <Stars value={rating.average} size={18} />
+                  <strong className="text-ink">{rating.average.toFixed(1)}</strong>
+                  {reviewCount(rating.count)}
+                </a>
               ) : null}
 
               <Suspense
@@ -249,6 +251,10 @@ export default async function ProductPage({ params }: Props) {
           />
         </div>
       </section>
+
+      {product.purchaseMode === "retail" || reviews.length > 0 ? (
+        <ProductReviews productName={product.name} reviews={reviews} summary={rating} />
+      ) : null}
 
       {related.length > 0 ? (
         <section aria-labelledby="related-title" className="px-4 pt-6 pb-14 md:px-8 md:pb-24">

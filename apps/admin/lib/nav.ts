@@ -6,7 +6,7 @@ export interface NavItem {
   href: string;
   icon: IconName;
   /** Key of a live count shown as a badge (e.g. pending orders). */
-  badge?: "orders" | "messages";
+  badge?: "orders" | "messages" | "reviews";
   /** Roles that may open it (all staff when omitted). */
   roles?: StaffRole[];
   /** Phase that builds the page (shown on the placeholder until then). */
@@ -19,8 +19,8 @@ export interface NavGroup {
 }
 
 /**
- * Sidebar from the admin mockup. "Reviews" and "Pages and banners" are hidden until they are
- * designed (decision of 20 Nov 2026).
+ * Sidebar from the admin mockup. "Pages and banners" is hidden until it is designed (decision of
+ * 20 Nov 2026).
  */
 export const NAV: NavGroup[] = [
   { items: [{ label: "Dashboard", href: "/", icon: "home", phase: 1 }] },
@@ -84,6 +84,14 @@ export const NAV: NavGroup[] = [
     label: "Website",
     items: [
       { label: "Messages", href: "/messages", icon: "messages", badge: "messages", phase: 2 },
+      {
+        label: "Reviews",
+        href: "/reviews",
+        icon: "star",
+        badge: "reviews",
+        roles: ["owner", "manager"],
+        phase: 6,
+      },
       { label: "Blog", href: "/blog", icon: "file", roles: ["owner", "manager"], phase: 6 },
     ],
   },

@@ -3,7 +3,9 @@ import Image from "next/image";
 import { IntentLink as Link } from "@/components/ui/intent-link";
 import type { CSSProperties } from "react";
 import { homeContent } from "@/content/home";
+import { Stars } from "@/features/reviews/stars";
 import { images } from "@/lib/images";
+import { reviewCount, type ReviewSummary } from "@/lib/reviews";
 import { productPath } from "@/lib/routes";
 import { HeroProductColumn } from "./hero-product-column";
 
@@ -16,10 +18,11 @@ const delay = (ms: number): CSSProperties => ({ animationDelay: `${ms}ms` });
 
 export function HomeHero({
   announcementProduct,
-  showSocialProof,
+  rating,
 }: {
   announcementProduct: Product | null;
-  showSocialProof: boolean;
+  /** Average of all customer reviews, or null to leave it out. */
+  rating: ReviewSummary | null;
 }) {
   const { hero } = homeContent;
 
@@ -119,16 +122,12 @@ export function HomeHero({
               </Link>
             </div>
             <p className="inline-flex flex-wrap items-center gap-x-2 gap-y-[6px] text-[15px] leading-[23px] text-[#4d5249]">
-              {showSocialProof ? (
+              {rating ? (
                 <>
-                  <span
-                    role="img"
-                    aria-label="Rated 5 out of 5 by customers"
-                    className="tracking-[2px] text-[#f4a12e]"
-                  >
-                    ★★★★★
-                  </span>
-                  <strong className="text-[#0f2a1a]">{hero.socialProof}</strong>
+                  <Stars value={rating.average} size={18} />
+                  <strong className="text-[#0f2a1a]">
+                    {rating.average.toFixed(1)} from {reviewCount(rating.count)}
+                  </strong>
                   <span aria-hidden="true">·</span>
                 </>
               ) : null}
