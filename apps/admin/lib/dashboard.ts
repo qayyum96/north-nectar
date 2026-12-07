@@ -2,6 +2,7 @@ import "server-only";
 import { fetchAll } from "@/lib/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, dayLabel, isDay, startOfDayPk } from "@/lib/time";
+import { loadSales, saleAsOrder } from "./sales";
 
 export type RangeKey = "today" | "7d" | "30d" | "custom";
 
@@ -102,58 +103,68 @@ export async function loadDashboard(range: DashboardRange) {
       (data) => ({ data, error: null as unknown }),
       (error: unknown) => ({ data: [] as T[], error }),
     );
-  const [ordersRes, recentRes, messagesRes, variantsRes, purchasesRes] = await Promise.all([
-    // Sales figures leave out cancelled and returned (refunded) orders.
-    all<OrderRow>((a, b) =>
+  const [ordersRes, recentRes, messagesRes, variantsRes, purchasesRes, salesRes] =
+    await Promise.all([
+      // Sales figures leave out cancelled and returned (refunded) orders.
+      all<OrderRow>((a, b) =>
+        supabase
+          .from("orders")
+          .select(
+            "id, number, total, discount, fulfilment_status, created_at, shipping_address, order_lines(name, variant_label, variant_id, image, quantity, line_total, unit_cost)",
+          )
+          .gte("created_at", range.prevStart.toISOString())
+          .lt("created_at", range.end.toISOString())
+          .not("fulfilment_status", "in", "(cancelled,returned)")
+          .order("created_at")
+          .order("id")
+          .range(a, b),
+      ),
       supabase
         .from("orders")
-        .select(
-          "id, number, total, discount, fulfilment_status, created_at, shipping_address, order_lines(name, variant_label, variant_id, image, quantity, line_total, unit_cost)",
-        )
-        .gte("created_at", range.prevStart.toISOString())
-        .lt("created_at", range.end.toISOString())
-        .not("fulfilment_status", "in", "(cancelled,returned)")
-        .order("created_at")
-        .order("id")
-        .range(a, b),
-    ),
-    supabase
-      .from("orders")
-      .select("id, number, total, fulfilment_status, created_at, shipping_address")
-      .order("created_at", { ascending: false })
-      .limit(5)
-      .returns<Omit<OrderRow, "order_lines">[]>(),
-    supabase
-      .from("contact_messages")
-      .select("id, name, subject, message, created_at")
-      .is("read_at", null)
-      .order("created_at", { ascending: false })
-      .limit(3),
-    supabase
-      .from("product_variants")
-      .select("id, sku, label, stock, reserved, reorder_at, products!inner(name, status)")
-      .eq("products.status", "active")
-      .returns<
-        {
-          id: string;
-          sku: string;
-          label: string;
-          stock: number;
-          reserved: number;
-          reorder_at: number;
-          products: { name: string; status: string };
-        }[]
-      >(),
-    all<{ total: number; purchase_date: string }>((a, b) =>
+        .select("id, number, total, fulfilment_status, created_at, shipping_address")
+        .order("created_at", { ascending: false })
+        .limit(5)
+        .returns<Omit<OrderRow, "order_lines">[]>(),
       supabase
-        .from("purchases")
-        .select("total, purchase_date")
-        .gte("purchase_date", dayKey(range.prevStart))
-        .lt("purchase_date", dayKey(range.end))
-        .order("id")
-        .range(a, b),
-    ),
-  ]);
+        .from("contact_messages")
+        .select("id, name, subject, message, created_at")
+        .is("read_at", null)
+        .order("created_at", { ascending: false })
+        .limit(3),
+      supabase
+        .from("product_variants")
+        .select("id, sku, label, stock, reserved, reorder_at, products!inner(name, status)")
+        .eq("products.status", "active")
+        .returns<
+          {
+            id: string;
+            sku: string;
+            label: string;
+            stock: number;
+            reserved: number;
+            reorder_at: number;
+            products: { name: string; status: string };
+          }[]
+        >(),
+      all<{ total: number; purchase_date: string }>((a, b) =>
+        supabase
+          .from("purchases")
+          .select("total, purchase_date")
+          .gte("purchase_date", dayKey(range.prevStart))
+          .lt("purchase_date", dayKey(range.end))
+          .order("id")
+          .range(a, b),
+      ),
+      // Store, wholesale, WhatsApp and marketplace sales count with the orders.
+      loadSales(supabase, {
+        from: dayKey(range.prevStart),
+        to: dayKey(range.end),
+        completedOnly: true,
+      }).then(
+        (data) => ({ data, error: null as unknown }),
+        (error: unknown) => ({ data: [], error }),
+      ),
+    ]);
   const purchases = purchasesRes.data;
   const startKey = dayKey(range.start);
   const spentNow = purchases
@@ -164,7 +175,13 @@ export async function loadDashboard(range: DashboardRange) {
     .reduce((s, p) => s + p.total, 0);
   const anyPurchases = purchases.length > 0;
 
-  const orders = ordersRes.data;
+  const orders: OrderRow[] = [
+    ...ordersRes.data,
+    ...salesRes.data.map((x) => {
+      const o = saleAsOrder(x);
+      return { ...o, order_lines: o.lines };
+    }),
+  ];
   const inRange = (o: OrderRow) => new Date(o.created_at) >= range.start;
   const current = orders.filter(inRange);
   const previous = orders.filter((o) => !inRange(o));
@@ -188,7 +205,7 @@ export async function loadDashboard(range: DashboardRange) {
   const kpis: Kpi[] = [
     { label: "Revenue", value: revNow, format: "pkr", change: pctChange(revNow, revBefore) },
     {
-      label: "Orders",
+      label: "Orders and sales",
       value: current.length,
       format: "count",
       change: pctChange(current.length, previous.length),
@@ -253,13 +270,15 @@ export async function loadDashboard(range: DashboardRange) {
   for (const l of lines(current)) {
     const key = l.variant_id ?? `${l.name}-${l.variant_label}`;
     const entry = byVariant.get(key) ?? {
-      name: `${l.name} · ${l.variant_label}`,
+      name: [l.name, l.variant_label].filter(Boolean).join(" · "),
       image: l.image,
       revenue: 0,
       sold: 0,
     };
     entry.revenue += l.line_total;
     entry.sold += l.quantity;
+    // Other sales have no picture; take the website's when the same size sold online too.
+    entry.image ??= l.image;
     byVariant.set(key, entry);
   }
   const top = [...byVariant.values()].sort((a, b) => b.revenue - a.revenue).slice(0, 4);
@@ -284,9 +303,13 @@ export async function loadDashboard(range: DashboardRange) {
     lowStock,
     recent: recentRes.data ?? [],
     messages: messagesRes.data ?? [],
-    errors: [ordersRes.error, recentRes.error, messagesRes.error, variantsRes.error].filter(
-      Boolean,
-    ),
+    errors: [
+      ordersRes.error,
+      salesRes.error,
+      recentRes.error,
+      messagesRes.error,
+      variantsRes.error,
+    ].filter(Boolean),
   };
 }
 

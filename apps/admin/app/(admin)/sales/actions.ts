@@ -1,0 +1,197 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { requireStaff } from "@/lib/auth";
+import { PAYMENT_METHODS } from "@/lib/purchase-items";
+import { revalidateStorefront } from "@/lib/revalidate";
+import { SALE_CHANNELS } from "@/lib/sale-channels";
+import { createClient } from "@/lib/supabase/server";
+
+const unitPrice = z.number().int().min(0, "Add the price").max(100_000_000);
+const line = z.discriminatedUnion("kind", [
+  // A size from the catalogue: its units come off stock.
+  z.object({
+    kind: z.literal("catalogue"),
+    variantId: z.string().min(1, "Choose a product and size").max(80),
+    quantity: z.number().int("Whole units only").min(1, "Add a quantity").max(1_000_000),
+    unitPrice,
+  }),
+  // Anything else: recorded on the sale only, stock doesn't change.
+  z.object({
+    kind: z.literal("custom"),
+    name: z.string().trim().min(1, "Add the item name").max(160),
+    size: z.string().trim().max(60),
+    unit: z.string().trim().max(20),
+    quantity: z
+      .number()
+      .positive("Add a quantity")
+      .max(1_000_000)
+      .refine((q) => Math.abs(q * 1000 - Math.round(q * 1000)) < 1e-6, "Up to 3 decimals"),
+    unitPrice,
+    unitCost: z.number().int().min(0).max(100_000_000).nullable(),
+  }),
+]);
+
+const schema = z.object({
+  channel: z.enum(SALE_CHANNELS, "Choose where it was sold"),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the sale date"),
+  customerName: z.string().trim().max(120),
+  customerPhone: z.string().trim().max(30),
+  city: z.string().trim().max(80),
+  reference: z.string().trim().max(60),
+  lines: z.array(line).min(1, "Add at least one item").max(80),
+  discount: z.number().int().min(0).max(100_000_000),
+  deliveryFee: z.number().int().min(0).max(10_000_000),
+  payment: z.enum(["paid", "partly", "unpaid"]),
+  amountPaid: z.number().int().min(0).max(1_000_000_000),
+  paidBy: z.enum(PAYMENT_METHODS, "Choose how it was paid"),
+  notes: z.string().trim().max(2000),
+});
+
+export type SaleInput = z.input<typeof schema>;
+export type SaleResult =
+  | { ok: true; id: string; number: string; message: string }
+  | { ok: false; error: string; fields?: Record<string, string> };
+
+async function after(id?: string) {
+  revalidatePath("/sales");
+  if (id) revalidatePath(`/sales/${id}`);
+  revalidatePath("/stock");
+  revalidatePath("/movements");
+  revalidatePath("/reports");
+  revalidatePath("/", "layout");
+  await revalidateStorefront();
+}
+
+export async function recordSale(input: SaleInput): Promise<SaleResult> {
+  await requireStaff();
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    const fields: Record<string, string> = {};
+    for (const i of parsed.error.issues) fields[i.path.join(".")] ??= i.message;
+    return { ok: false, error: "Please check the highlighted fields.", fields };
+  }
+  const v = parsed.data;
+  const subtotal = v.lines.reduce((s, l) => s + Math.round(l.quantity * l.unitPrice), 0);
+  if (v.discount > subtotal) {
+    return {
+      ok: false,
+      error: "The discount can't be more than the items total.",
+      fields: { discount: "More than the items total" },
+    };
+  }
+  const total = subtotal - v.discount + v.deliveryFee;
+  const paid =
+    v.payment === "paid" ? total : v.payment === "unpaid" ? 0 : Math.min(v.amountPaid, total);
+  if (v.payment === "partly" && (paid <= 0 || paid >= total)) {
+    return {
+      ok: false,
+      error: "For a part payment, enter an amount between zero and the total.",
+      fields: { amountPaid: "Between 0 and the total" },
+    };
+  }
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("admin_record_sale", {
+    p: {
+      sale_date: v.date,
+      channel: v.channel,
+      customer_name: v.customerName,
+      customer_phone: v.customerPhone,
+      city: v.city,
+      reference: v.reference,
+      discount: v.discount,
+      delivery_fee: v.deliveryFee,
+      amount_paid: paid,
+      paid_by: paid > 0 ? v.paidBy : "",
+      notes: v.notes,
+      lines: v.lines.map((l) =>
+        l.kind === "catalogue"
+          ? {
+              item_type: "catalogue",
+              variant_id: l.variantId,
+              quantity: l.quantity,
+              unit_price: l.unitPrice,
+            }
+          : {
+              item_type: "custom",
+              variant_id: null,
+              description: l.name,
+              size: l.size,
+              unit: l.unit,
+              quantity: l.quantity,
+              unit_price: l.unitPrice,
+              unit_cost: l.unitCost,
+            },
+      ),
+    },
+  });
+  if (error) {
+    const stock = /NOT_ENOUGH_STOCK:([^:]+):(\d+)/.exec(error.message);
+    if (stock) {
+      return {
+        ok: false,
+        error: `Not enough stock of ${stock[1]}: only ${stock[2]} available. Record a purchase or adjust stock first.`,
+      };
+    }
+    if (error.message.includes("NOT_ALLOWED"))
+      return { ok: false, error: "You don't have permission to record sales." };
+    return { ok: false, error: "The sale couldn't be saved. Please try again." };
+  }
+  const row = (data as { sale_id: string; sale_number: string }[])[0]!;
+  await after();
+  const units = v.lines.filter((l) => l.kind === "catalogue").reduce((s, l) => s + l.quantity, 0);
+  return {
+    ok: true,
+    id: row.sale_id,
+    number: row.sale_number,
+    message: [
+      `Sale ${row.sale_number} saved`,
+      units
+        ? `${units.toLocaleString("en-US")} ${units === 1 ? "unit" : "units"} taken off stock`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  };
+}
+
+const uuid = /^[0-9a-f-]{36}$/i;
+
+export async function recordSalePayment(saleId: string, amount: number, paidBy: string) {
+  await requireStaff(["owner", "manager"]);
+  if (!uuid.test(saleId) || !Number.isInteger(amount) || amount <= 0) {
+    return { ok: false as const, error: "Enter the amount received." };
+  }
+  if (!(PAYMENT_METHODS as readonly string[]).includes(paidBy)) {
+    return { ok: false as const, error: "Choose how it was paid." };
+  }
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("admin_record_sale_payment", {
+    p_sale: saleId,
+    p_amount: amount,
+    p_paid_by: paidBy,
+  });
+  if (error)
+    return { ok: false as const, error: "The payment couldn't be saved. Please try again." };
+  revalidatePath("/sales");
+  revalidatePath(`/sales/${saleId}`);
+  return { ok: true as const, message: "Payment recorded" };
+}
+
+export async function voidSale(saleId: string, reason: string) {
+  await requireStaff(["owner", "manager"]);
+  if (!uuid.test(saleId)) return { ok: false as const, error: "Sale not found." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("admin_void_sale", {
+    p_sale: saleId,
+    p_reason: reason.trim().slice(0, 300),
+  });
+  if (error) {
+    if (error.message.includes("NOT_ALLOWED"))
+      return { ok: false as const, error: "Only owners and managers can void sales." };
+    return { ok: false as const, error: "The sale couldn't be voided. Please try again." };
+  }
+  await after(saleId);
+  return { ok: true as const, message: "Sale voided" };
+}

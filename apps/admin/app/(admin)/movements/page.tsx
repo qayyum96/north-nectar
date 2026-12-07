@@ -192,7 +192,9 @@ export default async function MovementsPage({
                       ? `/orders/${ref.slice(1)}`
                       : ref.startsWith("PO-") && m.purchase_id
                         ? `/purchases/${m.purchase_id}`
-                        : null;
+                        : ref.startsWith("SL-") && m.sale_id
+                          ? `/sales/${m.sale_id}`
+                          : null;
                     return (
                       <div
                         key={m.id}

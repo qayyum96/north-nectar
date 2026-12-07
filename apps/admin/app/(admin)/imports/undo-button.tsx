@@ -49,8 +49,8 @@ export function UndoImportButton({ id, name }: { id: string; name: string }) {
       >
         <p className="text-admin-muted m-0 leading-[1.6]">
           This removes everything <strong className="text-admin-text">{name}</strong> added: its
-          purchases and the stock changes. It only works if those units haven&apos;t been sold or
-          adjusted since.
+          purchases or sales, and the stock changes. It can&apos;t be undone if units it added have
+          been sold or adjusted since.
         </p>
       </Dialog>
     </>

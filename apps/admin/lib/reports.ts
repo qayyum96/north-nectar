@@ -3,6 +3,8 @@ import { fetchAll } from "@/lib/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import type { DashboardRange } from "./dashboard";
 import { loadStock } from "./inventory";
+import { CHANNEL_LABEL, ORDER_CHANNEL_LABEL, type SaleChannel } from "./sale-channels";
+import { loadSales, saleAsOrder } from "./sales";
 import { addDays, dayLabel, startOfDayPk } from "./time";
 
 export type ReportTab = "sales" | "purchases" | "profit" | "products";
@@ -13,7 +15,10 @@ export const REPORT_TABS: { key: ReportTab; label: string }[] = [
   { key: "products", label: "Product performance" },
 ];
 
+/** A website order, or a sale from another channel in the same shape (see saleAsOrder). */
 interface OrderRow {
+  /** online or admin for orders; store, wholesale, whatsapp or marketplace for other sales. */
+  channel: string;
   total: number;
   subtotal: number;
   discount: number;
@@ -27,8 +32,13 @@ interface OrderRow {
     quantity: number;
     line_total: number;
     unit_cost: number | null;
+    /** Other sales: an item that isn't a catalogue size. */
+    custom?: boolean;
   }[];
 }
+
+/** Units of catalogue sizes (custom items may be kg or boxes, so they aren't added in). */
+const unitsOf = (o: OrderRow) => o.lines.reduce((s, l) => s + (l.custom ? 0 : l.quantity), 0);
 
 interface PurchaseRow {
   total: number;
@@ -75,20 +85,23 @@ export async function loadReports(range: DashboardRange, now = new Date()) {
     new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(d);
 
   // Every page of rows: Supabase returns at most 1,000 per request.
-  const [orders, purchases, allPurchases, stock] = await Promise.all([
-    fetchAll<OrderRow>((a, b) =>
+  const until = new Date(Math.max(range.end.getTime(), end.getTime()));
+  const [webOrders, otherSales, purchases, allPurchases, stock] = await Promise.all([
+    fetchAll<Omit<OrderRow, "channel"> & { source: string }>((a, b) =>
       supabase
         .from("orders")
         .select(
-          "total, subtotal, discount, fulfilment_status, created_at, shipping_address, lines:order_lines(variant_id, name, variant_label, quantity, line_total, unit_cost)",
+          "source, total, subtotal, discount, fulfilment_status, created_at, shipping_address, lines:order_lines(variant_id, name, variant_label, quantity, line_total, unit_cost)",
         )
         .neq("fulfilment_status", "cancelled")
         .gte("created_at", from.toISOString())
-        .lt("created_at", new Date(Math.max(range.end.getTime(), end.getTime())).toISOString())
+        .lt("created_at", until.toISOString())
         .order("created_at")
         .order("id")
         .range(a, b),
     ),
+    // Store, wholesale, WhatsApp and marketplace sales count with the orders (voided ones don't).
+    loadSales(supabase, { from: dayKey(from), to: dayKey(until), completedOnly: true }),
     fetchAll<PurchaseRow>((a, b) =>
       supabase
         .from("purchases")
@@ -104,6 +117,13 @@ export async function loadReports(range: DashboardRange, now = new Date()) {
     ),
     loadStock(),
   ]);
+  const orders: OrderRow[] = [
+    ...webOrders.map(({ source, ...o }) => ({
+      ...o,
+      channel: source === "admin" ? "admin" : "online",
+    })),
+    ...otherSales.map(saleAsOrder),
+  ].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
   const owing = allPurchases.filter((p) => p.amount_paid < p.total);
   const sizeName = new Map(stock.map((s) => [s.id, `${s.product} · ${s.label}`]));
   const shortName = new Map(stock.map((s) => [s.id, `${s.productShort} ${s.label}`]));
@@ -130,10 +150,22 @@ export async function loadReports(range: DashboardRange, now = new Date()) {
     const city = o.shipping_address?.city?.trim() || "Unknown";
     const c = cities.get(city) ?? { orders: 0, units: 0, sales: 0 };
     c.orders++;
-    c.units += o.lines.reduce((s, l) => s + l.quantity, 0);
+    c.units += unitsOf(o);
     c.sales += o.total;
     cities.set(city, c);
   }
+  const channels = new Map<string, { orders: number; units: number; sales: number }>();
+  for (const o of cur) {
+    const c = channels.get(o.channel) ?? { orders: 0, units: 0, sales: 0 };
+    c.orders++;
+    c.units += unitsOf(o);
+    c.sales += o.total;
+    channels.set(o.channel, c);
+  }
+  const channelLabel = (c: string) =>
+    CHANNEL_LABEL[c as SaleChannel] ??
+    ORDER_CHANNEL_LABEL[c as keyof typeof ORDER_CHANNEL_LABEL] ??
+    c;
   const weekly = <T>(items: T[], date: (x: T) => string, value: (x: T) => number) =>
     weeks.map((w) =>
       items.filter((x) => inPeriod(date(x), w.start, w.end)).reduce((s, x) => s + value(x), 0),
@@ -150,18 +182,22 @@ export async function loadReports(range: DashboardRange, now = new Date()) {
         revenue: number;
         cost: number;
         costKnown: boolean;
+        custom: boolean;
       }
     >();
     for (const o of list)
       for (const l of o.lines) {
-        const key = l.variant_id ?? `${l.name}|${l.variant_label}`;
+        const key = l.variant_id ?? `${l.custom ? "custom|" : ""}${l.name}|${l.variant_label}`;
         const r = m.get(key) ?? {
           key,
-          label: (l.variant_id && sizeName.get(l.variant_id)) || `${l.name} · ${l.variant_label}`,
+          label:
+            (l.variant_id && sizeName.get(l.variant_id)) ||
+            [l.name, l.variant_label].filter(Boolean).join(" · "),
           units: 0,
           revenue: 0,
           cost: 0,
           costKnown: true,
+          custom: !!l.custom,
         };
         r.units += l.quantity;
         r.revenue += l.line_total;
@@ -177,8 +213,9 @@ export async function loadReports(range: DashboardRange, now = new Date()) {
   const prevKept = prev.filter(kept);
   const sizes = bySize(curKept);
   const sizesPrev = bySize(prevKept);
-  const units = sizes.reduce((s, r) => s + r.units, 0);
-  const unitsPrev = sizesPrev.reduce((s, r) => s + r.units, 0);
+  const sized = (r: { custom: boolean; units: number }) => (r.custom ? 0 : r.units);
+  const units = sizes.reduce((s, r) => s + sized(r), 0);
+  const unitsPrev = sizesPrev.reduce((s, r) => s + sized(r), 0);
   const costKnown = sizes.every((r) => r.costKnown);
   const cogs = sizes.reduce((s, r) => s + r.cost, 0);
   const revenue = curKept.reduce((s, o) => s + o.subtotal - o.discount, 0);
@@ -188,7 +225,7 @@ export async function loadReports(range: DashboardRange, now = new Date()) {
   const profitPrev = revenuePrev - sizesPrev.reduce((s, r) => s + r.cost, 0);
   const margin = revenue > 0 ? Math.round((profit / revenue) * 1000) / 10 : null;
   const marginPrev = revenuePrev > 0 ? Math.round((profitPrev / revenuePrev) * 1000) / 10 : null;
-  const best = [...sizes].sort((a, b) => b.units - a.units)[0];
+  const best = sizes.filter((r) => !r.custom).sort((a, b) => b.units - a.units)[0];
   const activeSizes = stock.filter((s) => s.productStatus === "active");
   const soldBy = new Map(sizes.map((r) => [r.key, r.units]));
   const slowest = [...activeSizes].sort(
@@ -254,6 +291,9 @@ export async function loadReports(range: DashboardRange, now = new Date()) {
         (o) => o.created_at,
         (o) => o.total,
       ),
+      byChannel: [...channels.entries()]
+        .map(([channel, v]) => ({ channel, label: channelLabel(channel), ...v }))
+        .sort((a, b) => b.sales - a.sales),
       byCity: [...cities.entries()]
         .map(([city, v]) => ({ city, ...v }))
         .sort((a, b) => b.sales - a.sales),
@@ -310,11 +350,7 @@ export async function loadReports(range: DashboardRange, now = new Date()) {
           }
         : null,
       sellThrough: units + available > 0 ? Math.round((units / (units + available)) * 100) : null,
-      weekly: weekly(
-        orders.filter(kept),
-        (o) => o.created_at,
-        (o) => o.lines.reduce((s, l) => s + l.quantity, 0),
-      ),
+      weekly: weekly(orders.filter(kept), (o) => o.created_at, unitsOf),
       byProduct: [
         ...sizes.map((r) => ({
           label: r.label,

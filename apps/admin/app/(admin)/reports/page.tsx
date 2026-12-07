@@ -158,19 +158,21 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const defaultFrom = new Date(today.getTime() - 13 * 86_400_000).toISOString().slice(0, 10);
   const defaultTo = today.toISOString().slice(0, 10);
   const current = reportQuery({ tab, ...rangeOf(params) });
-  const exportHref = (part: "report" | "table") =>
+  const exportHref = (part: "report" | "table" | "channels") =>
     `/export/report${current}${current ? "&" : "?"}part=${part}`;
 
   let kpis: KpiItem[];
   let chart: { title: string; values: number[] };
   let table: Parameters<typeof ReportTable>[0];
+  /** Shown above the main table (Sales: by channel). */
+  let extra: Parameters<typeof ReportTable>[0] | null = null;
 
   if (tab === "sales") {
     const s = r.sales;
     kpis = [
       { label: "Gross sales", value: formatPkr(s.gross), note: change(s.grossChange) },
-      { label: "Orders", value: num(s.orders), note: change(s.ordersChange) },
-      { label: "Average order", value: formatPkr(s.aov), note: change(s.aovChange) },
+      { label: "Orders and sales", value: num(s.orders), note: change(s.ordersChange) },
+      { label: "Average sale", value: formatPkr(s.aov), note: change(s.aovChange) },
       {
         label: "Returns",
         value: formatPkr(s.returnsTotal),
@@ -178,10 +180,20 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       },
     ];
     chart = { title: "Sales by week", values: s.weekly };
+    extra = {
+      title: "Sales by channel",
+      exportHref: exportHref("channels"),
+      header: ["Channel", "Orders and sales", "Units", "Sales"],
+      rows: s.byChannel.map((c) => ({
+        key: c.channel,
+        cells: [c.label, num(c.orders), num(c.units), formatPkr(c.sales)],
+      })),
+      empty: "No sales in this period.",
+    };
     table = {
       title: "Sales by city",
       exportHref: exportHref("table"),
-      header: ["City", "Orders", "Units", "Sales"],
+      header: ["City", "Orders and sales", "Units", "Sales"],
       rows: s.byCity.map((c) => ({
         key: c.city,
         cells: [c.city, num(c.orders), num(c.units), formatPkr(c.sales)],
@@ -415,6 +427,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 
         <KpiStrip items={kpis} />
         <WeekChart title={chart.title} weeks={r.weeks} values={chart.values} />
+        {extra ? <ReportTable {...extra} /> : null}
         <ReportTable {...table} />
       </PageBody>
     </>

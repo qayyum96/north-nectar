@@ -8,14 +8,16 @@ import {
   splitNameSize,
   withoutSizes,
 } from "./purchase-items";
+import { CHANNEL_LABEL, type SaleChannel, parseChannel } from "./sale-channels";
 import { type Sheet, parseDate, parseNumber } from "./spreadsheet";
 
-export type ImportKind = "products" | "purchases" | "movements";
+export type ImportKind = "products" | "purchases" | "movements" | "sales";
 
 export const KIND_LABEL: Record<ImportKind, string> = {
   products: "Products",
   purchases: "Purchases",
   movements: "Stock movements",
+  sales: "Other sales",
 };
 
 export interface ImportField {
@@ -26,6 +28,107 @@ export interface ImportField {
 }
 
 export const FIELDS: Record<ImportKind, ImportField[]> = {
+  sales: [
+    {
+      key: "sale",
+      label: "Sale no. (groups lines)",
+      synonyms: ["sale", "sale no", "sale number", "order", "order no", "order number"],
+    },
+    { key: "date", label: "Sale date", synonyms: ["date", "sale date", "order date", "day"] },
+    {
+      key: "channel",
+      label: "Channel (store, wholesale, WhatsApp, marketplace)",
+      synonyms: ["channel", "sold via", "source", "sales channel", "platform", "where"],
+    },
+    {
+      key: "customer",
+      label: "Customer",
+      synonyms: ["customer", "customer name", "buyer", "client", "name", "sold to"],
+    },
+    { key: "phone", label: "Phone", synonyms: ["phone", "mobile", "contact", "phone no"] },
+    { key: "city", label: "City", synonyms: ["city", "town", "location"] },
+    {
+      key: "reference",
+      label: "Receipt or order no.",
+      synonyms: [
+        "receipt",
+        "receipt no",
+        "invoice",
+        "invoice no",
+        "reference",
+        "ref",
+        "receipt or order no",
+        "marketplace order",
+      ],
+    },
+    {
+      key: "item",
+      label: "Item (product and size, or SKU)",
+      required: true,
+      synonyms: ["item", "product", "product and size", "description", "item name"],
+    },
+    { key: "sku", label: "SKU", synonyms: ["sku", "code", "item code"] },
+    {
+      key: "type",
+      label: "Item type (catalogue or custom)",
+      synonyms: ["item type", "type", "kind"],
+    },
+    {
+      key: "size",
+      label: "Size or packaging",
+      synonyms: ["size", "packaging", "size or packaging", "pack size", "weight"],
+    },
+    { key: "unit", label: "Unit (jar, kg, box…)", synonyms: ["unit", "uom"] },
+    {
+      key: "quantity",
+      label: "Quantity",
+      required: true,
+      synonyms: ["qty", "quantity", "units", "pcs", "count"],
+    },
+    {
+      key: "unitPrice",
+      label: "Unit price",
+      required: true,
+      synonyms: ["unit price", "price", "rate", "sale price", "selling price"],
+    },
+    {
+      key: "lineTotal",
+      label: "Line total (checked)",
+      synonyms: ["line total", "line amount", "amount", "subtotal"],
+    },
+    { key: "discount", label: "Discount (per sale)", synonyms: ["discount", "less"] },
+    {
+      key: "delivery",
+      label: "Delivery charged (per sale)",
+      synonyms: ["delivery", "delivery charged", "delivery fee", "shipping", "courier"],
+    },
+    {
+      key: "saleTotal",
+      label: "Sale total (checked)",
+      synonyms: ["sale total", "order total", "invoice total", "grand total", "total"],
+    },
+    {
+      key: "paid",
+      label: "Amount received",
+      synonyms: ["paid", "amount paid", "received", "amount received"],
+    },
+    {
+      key: "payment",
+      label: "Payment status (paid, partly paid, unpaid)",
+      synonyms: ["payment", "payment status", "status", "paid status"],
+    },
+    {
+      key: "method",
+      label: "Payment method",
+      synonyms: ["payment method", "method", "paid by", "mode", "payment mode"],
+    },
+    {
+      key: "unitCost",
+      label: "Your unit cost (custom items)",
+      synonyms: ["unit cost", "cost", "cost price", "buying price"],
+    },
+    { key: "notes", label: "Notes", synonyms: ["notes", "note", "remarks"] },
+  ],
   purchases: [
     {
       key: "purchase",
@@ -167,6 +270,77 @@ export const FIELDS: Record<ImportKind, ImportField[]> = {
 };
 
 export const TEMPLATES: Record<ImportKind, string[][]> = {
+  // The same columns as Other sales > Export. Lines with the same Sale no. are one sale.
+  sales: [
+    [
+      "Sale",
+      "Date",
+      "Channel",
+      "Customer",
+      "City",
+      "Item",
+      "Item type",
+      "Quantity",
+      "Unit price (PKR)",
+      "Line total (PKR)",
+      "Discount (PKR)",
+      "Sale total (PKR)",
+      "Amount received (PKR)",
+      "Payment",
+      "Payment method",
+    ],
+    [
+      "S-1",
+      "01/12/2026",
+      "Rawalpindi store",
+      "Walk-in",
+      "Rawalpindi",
+      "NN-SBB-250",
+      "Catalogue",
+      "2",
+      "1500",
+      "3000",
+      "200",
+      "3800",
+      "3800",
+      "Paid",
+      "Cash",
+    ],
+    [
+      "S-1",
+      "01/12/2026",
+      "Rawalpindi store",
+      "Walk-in",
+      "Rawalpindi",
+      "Loose honey 1kg",
+      "Custom",
+      "1",
+      "1000",
+      "1000",
+      "200",
+      "3800",
+      "3800",
+      "Paid",
+      "Cash",
+    ],
+    [
+      "S-2",
+      "02/12/2026",
+      "Wholesale",
+      "Saddar Dry Fruits",
+      "Rawalpindi",
+      "NN-SBB-250",
+      "Catalogue",
+      "20",
+      "1200",
+      "24000",
+      "",
+      "24000",
+      "10000",
+      "Partly paid",
+      "Bank transfer",
+    ],
+  ],
   // The same columns as Purchases > Export, plus Item type and Payment method.
   purchases: [
     [
@@ -308,6 +482,8 @@ export interface CatalogSize {
   product: string;
   short: string;
   label: string;
+  /** Units that can be sold now (stock less what open orders hold). */
+  available?: number;
 }
 
 const sizeKey = (s: string) =>
@@ -402,6 +578,18 @@ export interface ImportContext {
   categories: string[];
   /** Purchases already recorded, so the same bill isn't imported twice. */
   purchases?: { number: string; supplier: string; reference: string | null }[];
+  /** Sales already recorded (not void), so the same receipt isn't imported twice. */
+  sales?: { number: string; channel: string; reference: string | null }[];
+}
+
+/** Choices made in the import wizard. */
+export interface ImportOptions {
+  /** Purchases: items that aren't in the catalogue. Sales: anything but "error" = custom item. */
+  unknownItems?: UnknownItems;
+  /** Sales: the channel for rows that don't say. */
+  channel?: SaleChannel | "";
+  /** Sales: take catalogue items off stock (false for past sales already counted). */
+  reduceStock?: boolean;
 }
 
 export function validateRows(
@@ -409,10 +597,11 @@ export function validateRows(
   sheet: Sheet,
   mapping: string[],
   ctx: ImportContext,
-  options: { unknownItems?: UnknownItems } = {},
+  options: ImportOptions = {},
 ): ValidationResult {
   if (kind === "purchases")
     return validatePurchases(sheet, mapping, ctx, options.unknownItems ?? "error");
+  if (kind === "sales") return validateSales(sheet, mapping, ctx, options);
   const col = (key: string) => mapping.indexOf(key);
   const get = (r: string[], key: string) => (col(key) >= 0 ? (r[col(key)] ?? "") : "");
   const rows: PreviewRow[] = [];
@@ -871,6 +1060,388 @@ function validatePurchases(
   return {
     columns: ["Row", "Date", "Item", "Type", "Qty", "Unit cost", "Problem"],
     grid: "50px 96px 1.6fr 84px 60px 90px 1.4fr",
+    rows,
+    ready: ready as unknown as Record<string, unknown>[],
+    errors,
+    summary,
+  };
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Other sales: one row per line; lines with the same sale no., date, channel, customer and receipt
+ * are one sale. Totals and payment are checked per sale, and a sale is imported whole or not at all.
+ * ---------------------------------------------------------------------------------------------- */
+
+/** One line of a sale, as the import sends it to the server. */
+export interface SaleImportRow {
+  row: number;
+  /** Lines with the same group are one sale. */
+  group: string;
+  date: string;
+  channel: SaleChannel;
+  customer: string;
+  phone: string;
+  city: string;
+  reference: string;
+  notes: string;
+  itemType: "catalogue" | "custom";
+  variantId: string | null;
+  /** Custom items: name, size or packaging, unit, your cost (null when not given). */
+  name: string;
+  size: string;
+  unit: string;
+  unitCost: number | null;
+  quantity: number;
+  unitPrice: number;
+  /** For the whole sale (the same on each of its lines). */
+  discount: number;
+  delivery: number;
+  amountPaid: number;
+  method: string;
+}
+
+interface SaleDraft {
+  rowNo: number;
+  cells: string[];
+  bad: number[];
+  problems: string[];
+  group: string;
+  date: string;
+  channel: SaleChannel | null;
+  customer: string;
+  phone: string;
+  city: string;
+  reference: string;
+  notes: string;
+  item:
+    | { itemType: "catalogue"; variantId: string; label: string }
+    | { itemType: "custom"; name: string; size: string }
+    | null;
+  unit: string;
+  unitCost: number | null;
+  quantity: number;
+  unitPrice: number;
+  lineTotal: number;
+  discount: number | null;
+  delivery: number | null;
+  paid: number | null;
+  saleTotal: number | null;
+  status: PaymentStatus | null;
+  method: PaymentMethod | null;
+}
+
+function validateSales(
+  sheet: Sheet,
+  mapping: string[],
+  ctx: ImportContext,
+  options: ImportOptions,
+): ValidationResult {
+  const col = (key: string) => mapping.indexOf(key);
+  const get = (r: string[], key: string) => (col(key) >= 0 ? (r[col(key)] ?? "") : "");
+  const recorded = ctx.sales ?? [];
+  const byNumber = new Map(recorded.map((s) => [s.number.toLowerCase(), s]));
+  const byReceipt = new Map(
+    recorded
+      .filter((s) => s.reference)
+      .map((s) => [`${s.channel}|${s.reference!.toLowerCase()}`, s]),
+  );
+  const customItems = (options.unknownItems ?? "error") !== "error";
+  const reduceStock = options.reduceStock ?? true;
+  const money = (text: string, label: string, fail: (m: string) => void) => {
+    const n = parseNumber(text);
+    if (n === null) return null;
+    if (Number.isNaN(n) || n < 0) return (fail(`${label} must be a number`), null);
+    return Math.round(n);
+  };
+
+  const drafts = sheet.rows.map((r, i): SaleDraft => {
+    const rowNo = i + 2; // header is row 1
+    const problems: string[] = [];
+    const bad: number[] = [];
+    const fail = (message: string, column?: number) => {
+      problems.push(message);
+      if (column !== undefined) bad.push(column);
+    };
+    const dateText = get(r, "date").trim();
+    const date = dateText ? parseDate(dateText) : ctx.today;
+    if (!date) fail("Date isn't a date", 1);
+    else if (date > ctx.today) fail("Date is in the future", 1);
+
+    const channelText = get(r, "channel").trim();
+    let channel: SaleChannel | null = null;
+    if (channelText) {
+      channel = parseChannel(channelText);
+      if (!channel)
+        fail("Channel must be Rawalpindi store, Wholesale, WhatsApp / phone or Marketplace", 2);
+    } else if (options.channel) channel = options.channel;
+    else fail("Channel is missing; choose a channel for rows that don't say", 2);
+
+    const customer = get(r, "customer").trim().replace(/\s+/g, " ").slice(0, 120);
+    const phone = get(r, "phone").trim().slice(0, 30);
+    const city = get(r, "city").trim().replace(/\s+/g, " ").slice(0, 80);
+    const reference = get(r, "reference").trim();
+    if (reference.length > 60) fail("Receipt or order no. is too long");
+    const saleNo = get(r, "sale").trim();
+    const notes = get(r, "notes").trim().slice(0, 500);
+
+    // The item: a catalogue size (by SKU or name), or a custom item.
+    const itemText = get(r, "item").trim().replace(/\s+/g, " ");
+    const skuText = get(r, "sku").trim();
+    const sizeText = get(r, "size").trim().replace(/\s+/g, " ");
+    const typeText = get(r, "type").trim();
+    const type = typeText ? ITEM_TYPES[norm(typeText)] : undefined;
+    if (typeText && !type) fail("Item type must be Catalogue or Custom", 3);
+    const customItem = (): SaleDraft["item"] => {
+      const split = sizeText ? { name: itemText, size: sizeText } : splitNameSize(itemText);
+      if (!split.name) return (fail("Item name is missing", 3), null);
+      if (split.name.length > 160) return (fail("Item name is too long", 3), null);
+      return { itemType: "custom", name: split.name, size: split.size.slice(0, 60) };
+    };
+    let item: SaleDraft["item"] = null;
+    if (!itemText && !skuText) fail("Item is missing", 3);
+    else if (type === "custom" || type === "expense") item = customItem();
+    else {
+      const m = matchSize(skuText || (sizeText ? `${itemText} ${sizeText}` : itemText), ctx.sizes);
+      if ("id" in m) item = { itemType: "catalogue", variantId: m.id, label: m.label };
+      else if (type === "catalogue" || m.ambiguous || skuText) fail(m.error, 3);
+      else if (!customItems)
+        fail(
+          m.error.startsWith("No product")
+            ? "Not in the catalogue. Mark it Custom in an Item type column, or choose to record such items as custom items"
+            : m.error,
+          3,
+        );
+      else item = customItem();
+    }
+
+    const qty = parseNumber(get(r, "quantity"));
+    let quantity = 0;
+    if (qty === null) fail("Quantity is missing", 4);
+    else if (Number.isNaN(qty) || qty <= 0) fail("Quantity must be a number above 0", 4);
+    else if (qty > 1_000_000) fail("Quantity is too large", 4);
+    else if (item?.itemType === "catalogue" && !Number.isInteger(qty))
+      fail("Catalogue items are counted in whole units", 4);
+    else quantity = Math.round(qty * 1000) / 1000;
+    const price = parseNumber(get(r, "unitPrice"));
+    let unitPrice = 0;
+    if (price === null) fail("Unit price is missing", 5);
+    else if (Number.isNaN(price) || price < 0) fail("Unit price must be a number", 5);
+    else if (price > 100_000_000) fail("Unit price is too large", 5);
+    else unitPrice = Math.round(price);
+    const lineTotal = Math.round(quantity * unitPrice);
+    const given = parseNumber(get(r, "lineTotal"));
+    if (given !== null) {
+      if (Number.isNaN(given)) fail("Line total must be a number");
+      else if (quantity > 0 && price !== null && Math.abs(Math.round(given) - lineTotal) > 1)
+        fail(
+          `Line total ${rs(given)} isn't ${quantity.toLocaleString("en-US")} × ${rs(unitPrice)} = ${rs(lineTotal)}`,
+        );
+    }
+    const unitCost =
+      item?.itemType === "custom" ? money(get(r, "unitCost"), "Unit cost", fail) : null;
+
+    const discount = money(get(r, "discount"), "Discount", fail);
+    const delivery = money(get(r, "delivery"), "Delivery charged", fail);
+    const paid = money(get(r, "paid"), "Amount received", fail);
+    const saleTotal = parseNumber(get(r, "saleTotal"));
+    if (saleTotal !== null && Number.isNaN(saleTotal)) fail("Sale total must be a number");
+    const payment = parsePaymentCell(get(r, "payment"));
+    if ("error" in payment) fail(payment.error);
+    const methodText = get(r, "method").trim();
+    const method = methodText ? parsePaymentMethod(methodText) : null;
+    if (methodText && !method)
+      fail("Payment method must be Cash, Bank transfer, JazzCash, Easypaisa or Cheque");
+
+    // The same sale twice would take the stock off twice.
+    const sameNumber = saleNo ? byNumber.get(saleNo.toLowerCase()) : undefined;
+    const sameReceipt =
+      channel && reference ? byReceipt.get(`${channel}|${reference.toLowerCase()}`) : undefined;
+    if (sameNumber) fail(`${sameNumber.number} is already recorded`);
+    else if (sameReceipt)
+      fail(
+        `Receipt ${reference} (${CHANNEL_LABEL[channel!]}) is already recorded as ${sameReceipt.number}`,
+      );
+
+    return {
+      rowNo,
+      cells: [
+        String(rowNo),
+        dateText || "Today",
+        channel ? CHANNEL_LABEL[channel] : channelText || "Missing",
+        item?.itemType === "catalogue"
+          ? item.label
+          : item
+            ? `${[item.name, item.size].filter(Boolean).join(" · ")} (custom)`
+            : itemText || skuText || "Empty",
+        get(r, "quantity") || "Empty",
+        get(r, "unitPrice") || "Empty",
+      ],
+      bad,
+      problems,
+      group: [saleNo, date, channel, customer, reference]
+        .map((x) => (x ?? "").toLowerCase())
+        .join("|"),
+      date: date ?? "",
+      channel,
+      customer,
+      phone,
+      city,
+      reference,
+      notes,
+      item,
+      unit: get(r, "unit").trim().toLowerCase().slice(0, 20),
+      unitCost,
+      quantity,
+      unitPrice,
+      lineTotal,
+      discount,
+      delivery,
+      paid,
+      saleTotal: saleTotal !== null && !Number.isNaN(saleTotal) ? Math.round(saleTotal) : null,
+      status: "status" in payment ? payment.status : null,
+      method: method ?? ("method" in payment ? payment.method : null),
+    };
+  });
+
+  // Per sale: totals, payment and stock.
+  const groups = new Map<string, SaleDraft[]>();
+  for (const d of drafts) groups.set(d.group, [...(groups.get(d.group) ?? []), d]);
+  const settled = new Map<
+    string,
+    { discount: number; delivery: number; amountPaid: number; method: string }
+  >();
+  // The export repeats the sale's figures on each line; without a Sale total column, amounts
+  // received are given per line and added up.
+  const perSale = col("saleTotal") >= 0;
+  const left = new Map((ctx.sizes ?? []).map((s) => [s.id, s.available ?? Infinity]));
+  const labelOf = new Map(ctx.sizes.map((s) => [s.id, `${s.short} · ${s.label}`]));
+  for (const [key, g] of groups) {
+    const broken = g.filter((d) => d.problems.length);
+    if (broken.length) {
+      for (const d of g)
+        if (!d.problems.length)
+          d.problems.push(
+            `Another line of this sale has an error (row ${broken.map((b) => b.rowNo).join(", ")})`,
+          );
+      continue;
+    }
+    const problem = (() => {
+      const one = <T>(values: (T | null)[]) => [
+        ...new Set(values.filter((v): v is T => v !== null)),
+      ];
+      const items = g.reduce((s, d) => s + d.lineTotal, 0);
+      const discounts = one(g.map((d) => d.discount));
+      if (discounts.length > 1) return "Discount differs between lines of this sale";
+      const discount = discounts[0] ?? 0;
+      if (discount > items) return `Discount ${rs(discount)} is more than the items (${rs(items)})`;
+      const deliveries = one(g.map((d) => d.delivery));
+      if (deliveries.length > 1) return "Delivery charged differs between lines of this sale";
+      const delivery = deliveries[0] ?? 0;
+      const total = items - discount + delivery;
+      const totals = one(g.map((d) => d.saleTotal));
+      if (totals.length > 1) return "Sale total differs between lines of this sale";
+      if (totals.length === 1 && Math.abs(totals[0]! - total) > 1)
+        return `Sale total ${rs(totals[0]!)} doesn't match its lines (${rs(items)}${discount ? ` − ${rs(discount)} discount` : ""}${delivery ? ` + ${rs(delivery)} delivery` : ""} = ${rs(total)})`;
+      const statuses = one(g.map((d) => d.status));
+      if (statuses.length > 1) return "Payment status differs between lines of this sale";
+      const methods = one(g.map((d) => d.method));
+      if (methods.length > 1) return "Payment method differs between lines of this sale";
+      const paids = g.map((d) => d.paid).filter((v): v is number => v !== null);
+      let amount: number | null = null;
+      if (paids.length && perSale) {
+        if (new Set(paids).size > 1)
+          return "Amount received differs between lines of this sale; give the sale's amount on every line or only the first";
+        amount = paids[0]!;
+      } else if (paids.length) amount = paids.reduce((s, v) => s + v, 0);
+      const status = statuses[0] ?? null;
+      if (status === "paid") {
+        if (amount !== null && amount !== total)
+          return `Marked Paid, but the amount received (${rs(amount)}) isn't the total (${rs(total)})`;
+        amount = total;
+      } else if (status === "unpaid") {
+        if (amount) return `Marked Unpaid, but ${rs(amount)} is received`;
+        amount = 0;
+      } else if (status === "partly") {
+        if (amount === null || amount <= 0 || amount >= total)
+          return `Partly paid needs an amount received above 0 and below the total (${rs(total)})`;
+      } else if (amount === null) {
+        // No payment columns: a sale outside the website is usually paid on the spot.
+        amount = total;
+      } else if (amount > total)
+        return `Amount received (${rs(amount)}) is more than the total (${rs(total)})`;
+      if (reduceStock) {
+        const need = new Map<string, number>();
+        for (const d of g)
+          if (d.item?.itemType === "catalogue")
+            need.set(d.item.variantId, (need.get(d.item.variantId) ?? 0) + d.quantity);
+        for (const [id, q] of need) {
+          const have = left.get(id) ?? 0;
+          if (q > have)
+            return `Only ${Math.max(0, have)} of ${labelOf.get(id)} left in stock for this sale. Record the purchase first, or import without changing stock`;
+        }
+        for (const [id, q] of need) left.set(id, (left.get(id) ?? 0) - q);
+      }
+      settled.set(key, {
+        discount,
+        delivery,
+        amountPaid: amount ?? 0,
+        method: amount ? (methods[0] ?? "") : "",
+      });
+      return "";
+    })();
+    if (problem) for (const d of g) d.problems.push(problem);
+  }
+
+  const rows: PreviewRow[] = [];
+  const ready: SaleImportRow[] = [];
+  const errors: { row: number; message: string }[] = [];
+  for (const d of drafts) {
+    rows.push({ row: d.rowNo, cells: d.cells, bad: d.bad, problem: d.problems[0] ?? "" });
+    const sale = settled.get(d.group);
+    if (d.problems.length || !d.item || !d.channel || !sale) {
+      errors.push({ row: d.rowNo, message: d.problems.join("; ") || "Couldn't be read" });
+      continue;
+    }
+    ready.push({
+      row: d.rowNo,
+      group: d.group,
+      date: d.date,
+      channel: d.channel,
+      customer: d.customer,
+      phone: d.phone,
+      city: d.city,
+      reference: d.reference,
+      notes: d.notes,
+      itemType: d.item.itemType,
+      variantId: d.item.itemType === "catalogue" ? d.item.variantId : null,
+      name: d.item.itemType === "custom" ? d.item.name : "",
+      size: d.item.itemType === "custom" ? d.item.size : "",
+      unit: d.item.itemType === "custom" ? d.unit : "",
+      unitCost: d.unitCost,
+      quantity: d.quantity,
+      unitPrice: d.unitPrice,
+      ...sale,
+    });
+  }
+
+  const sales = new Map<string, number>();
+  for (const x of ready)
+    sales.set(
+      x.group,
+      (sales.get(x.group) ?? -x.discount + x.delivery) + Math.round(x.quantity * x.unitPrice),
+    );
+  const worth = [...sales.values()].reduce((s, v) => s + v, 0);
+  const units = ready.filter((x) => x.itemType === "catalogue").reduce((s, x) => s + x.quantity, 0);
+  const custom = ready.filter((x) => x.itemType === "custom").length;
+  const summary =
+    `This records ${sales.size} ${sales.size === 1 ? "sale" : "sales"} worth ${rs(worth)}` +
+    (reduceStock
+      ? `, takes ${units.toLocaleString("en-US")} ${units === 1 ? "unit" : "units"} off stock`
+      : `, ${units.toLocaleString("en-US")} catalogue ${units === 1 ? "unit" : "units"} without changing stock`) +
+    (custom ? ` and records ${custom} custom ${custom === 1 ? "item" : "items"}.` : ".");
+  return {
+    columns: ["Row", "Date", "Channel", "Item", "Qty", "Unit price", "Problem"],
+    grid: "50px 96px 130px 1.6fr 60px 90px 1.4fr",
     rows,
     ready: ready as unknown as Record<string, unknown>[],
     errors,

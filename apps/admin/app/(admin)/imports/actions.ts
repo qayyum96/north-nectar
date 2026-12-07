@@ -10,13 +10,14 @@ import type { ImportContext } from "@/lib/import-kinds";
 import { loadStock } from "@/lib/inventory";
 import { PAYMENT_METHODS } from "@/lib/purchase-items";
 import { revalidateStorefront } from "@/lib/revalidate";
+import { SALE_CHANNELS } from "@/lib/sale-channels";
 import { createClient } from "@/lib/supabase/server";
 
-/** Sizes, categories and recorded bills the wizard checks rows against. */
+/** Sizes, categories, recorded bills and recorded sales the wizard checks rows against. */
 export async function importContext(): Promise<ImportContext> {
   await requireStaff(["owner", "manager"]);
   const supabase = await createClient();
-  const [stock, cats, bills] = await Promise.all([
+  const [stock, cats, bills, sales] = await Promise.all([
     loadStock(supabase),
     supabase.from("categories").select("name").order("name"),
     fetchAll<{ number: string; reference: string | null; supplier: { name: string } | null }>(
@@ -27,6 +28,14 @@ export async function importContext(): Promise<ImportContext> {
           .order("id")
           .range(a, b),
     ).catch(() => []),
+    fetchAll<{ number: string; channel: string; reference: string | null }>((a, b) =>
+      supabase
+        .from("sales")
+        .select("number, channel, reference")
+        .eq("status", "completed")
+        .order("id")
+        .range(a, b),
+    ).catch(() => []),
   ]);
   return {
     sizes: stock.map((r) => ({
@@ -35,6 +44,7 @@ export async function importContext(): Promise<ImportContext> {
       product: r.product,
       short: r.productShort,
       label: r.label,
+      available: r.available,
     })),
     categories: ((cats.data ?? []) as { name: string }[]).map((c) => c.name),
     purchases: bills.map((p) => ({
@@ -42,6 +52,7 @@ export async function importContext(): Promise<ImportContext> {
       reference: p.reference,
       supplier: p.supplier?.name ?? "",
     })),
+    sales,
     today: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date()),
   };
 }
@@ -74,6 +85,40 @@ const purchaseRow = z
       ? r.variantId !== null && Number.isInteger(r.quantity)
       : r.variantId === null && r.name.length > 0 && (!r.inventory || r.size.length > 0),
   );
+const money = z.number().int().min(0).max(1_000_000_000);
+const saleRow = z
+  .object({
+    row: z.number(),
+    group: z.string().max(600),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    channel: z.enum(SALE_CHANNELS),
+    customer: z.string().max(120),
+    phone: z.string().max(30),
+    city: z.string().max(80),
+    reference: z.string().max(60),
+    notes: z.string().max(500),
+    itemType: z.enum(["catalogue", "custom"]),
+    variantId: z.string().min(1).max(80).nullable(),
+    name: z.string().trim().max(160),
+    size: z.string().trim().max(60),
+    unit: z.string().trim().max(20),
+    unitCost: money.nullable(),
+    quantity: z
+      .number()
+      .positive()
+      .max(1_000_000)
+      .refine((q) => Math.abs(q * 1000 - Math.round(q * 1000)) < 1e-6),
+    unitPrice: money,
+    discount: money,
+    delivery: money,
+    amountPaid: money,
+    method: z.union([z.enum(PAYMENT_METHODS), z.literal("")]),
+  })
+  .refine((r) =>
+    r.itemType === "catalogue"
+      ? r.variantId !== null && Number.isInteger(r.quantity)
+      : r.variantId === null && r.name.length > 0,
+  );
 const movementRow = z.object({
   row: z.number(),
   variantId: z.string().min(1),
@@ -97,7 +142,9 @@ const productRow = z.object({
 });
 
 const input = z.object({
-  kind: z.enum(["products", "purchases", "movements"]),
+  kind: z.enum(["products", "purchases", "movements", "sales"]),
+  /** Sales: take catalogue items off stock (false for past sales already counted). */
+  reduceStock: z.boolean().optional(),
   fileName: z.string().min(1).max(200),
   fileSize: z.number().int().min(0),
   totalRows: z.number().int().min(0),
@@ -235,6 +282,93 @@ export async function runImport(raw: ImportInput): Promise<ImportResult> {
       summary =
         `${purchases} ${purchases === 1 ? "purchase" : "purchases"} · ${units.toLocaleString("en-US")} units added` +
         (custom ? ` · ${custom} custom ${custom === 1 ? "item" : "items"}` : "");
+    } else if (v.kind === "sales") {
+      const rows = z.array(saleRow).parse(v.rows);
+      // Receipts already recorded (checked again here: the file may have been imported meanwhile).
+      const { data: done } = await supabase
+        .from("sales")
+        .select("number, channel, reference")
+        .eq("status", "completed")
+        .not("reference", "is", null);
+      const recorded = new Map(
+        ((done ?? []) as { number: string; channel: string; reference: string }[]).map((s) => [
+          `${s.channel}|${s.reference.toLowerCase()}`,
+          s.number,
+        ]),
+      );
+      const groups = new Map<string, typeof rows>();
+      for (const r of rows) groups.set(r.group, [...(groups.get(r.group) ?? []), r]);
+      let sales = 0;
+      let units = 0;
+      for (const g of groups.values()) {
+        const first = g[0]!;
+        const fail = (message: string) => g.forEach((r) => errors.push({ row: r.row, message }));
+        const key = first.reference ? `${first.channel}|${first.reference.toLowerCase()}` : "";
+        if (key && recorded.has(key)) {
+          fail(`Receipt ${first.reference} is already recorded as ${recorded.get(key)}`);
+          continue;
+        }
+        const { data: saved, error } = await supabase.rpc("admin_record_sale", {
+          p: {
+            sale_date: first.date,
+            channel: first.channel,
+            customer_name: first.customer,
+            customer_phone: first.phone,
+            city: first.city,
+            reference: first.reference,
+            discount: first.discount,
+            delivery_fee: first.delivery,
+            amount_paid: first.amountPaid,
+            paid_by: first.amountPaid > 0 ? first.method : "",
+            notes: [...new Set(g.map((r) => r.notes).filter(Boolean))].join("; "),
+            import_id: imp.id,
+            reduce_stock: v.reduceStock ?? true,
+            lines: g.map((r) =>
+              r.itemType === "catalogue"
+                ? {
+                    item_type: "catalogue",
+                    variant_id: r.variantId,
+                    quantity: r.quantity,
+                    unit_price: r.unitPrice,
+                  }
+                : {
+                    item_type: "custom",
+                    variant_id: null,
+                    description: r.name,
+                    size: r.size,
+                    unit: r.unit,
+                    quantity: r.quantity,
+                    unit_price: r.unitPrice,
+                    unit_cost: r.unitCost,
+                  },
+            ),
+          },
+        });
+        if (error) {
+          const stock = /NOT_ENOUGH_STOCK:([^:]+):(\d+)/.exec(error.message);
+          if (!stock) console.error("[import] sale", error.message);
+          fail(
+            stock
+              ? `Not enough stock of ${stock[1]} (only ${stock[2]} available)`
+              : error.message.includes("DISCOUNT_TOO_HIGH")
+                ? "Discount is more than the items total"
+                : "Couldn't be saved",
+          );
+        } else {
+          sales++;
+          imported += g.length;
+          units += g.filter((r) => r.itemType === "catalogue").reduce((s, r) => s + r.quantity, 0);
+          if (key)
+            recorded.set(
+              key,
+              (saved as { sale_number: string }[] | null)?.[0]?.sale_number ??
+                "a sale in this file",
+            );
+        }
+      }
+      summary =
+        `${sales} ${sales === 1 ? "sale" : "sales"} · ${units.toLocaleString("en-US")} units ` +
+        (v.reduceStock === false ? "recorded, stock unchanged" : "taken off stock");
     } else if (v.kind === "movements") {
       const rows = z.array(movementRow).parse(v.rows);
       for (const r of rows) {
@@ -388,7 +522,16 @@ export async function runImport(raw: ImportInput): Promise<ImportResult> {
       summary,
     })
     .eq("id", imp.id);
-  for (const p of ["/imports", "/stock", "/movements", "/purchases", "/suppliers", "/products"])
+  for (const p of [
+    "/imports",
+    "/stock",
+    "/movements",
+    "/purchases",
+    "/suppliers",
+    "/products",
+    "/sales",
+    "/reports",
+  ])
     revalidatePath(p);
   revalidatePath("/", "layout");
   await revalidateStorefront();
@@ -411,7 +554,16 @@ export async function undoImport(id: string): Promise<ImportResult> {
       return { ok: false, error: "Product imports can't be undone; edit the products instead." };
     return { ok: false, error: "The import couldn't be undone." };
   }
-  for (const p of ["/imports", "/stock", "/movements", "/purchases", "/suppliers", "/products"])
+  for (const p of [
+    "/imports",
+    "/stock",
+    "/movements",
+    "/purchases",
+    "/suppliers",
+    "/products",
+    "/sales",
+    "/reports",
+  ])
     revalidatePath(p);
   await revalidateStorefront();
   return { ok: true, id, message: "Import undone" };

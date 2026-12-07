@@ -50,7 +50,7 @@ export default async function ImportsPage({
           { label: "Import history" },
         ]}
         title="Import history"
-        subtitle="Files imported into products, purchases and stock movements"
+        subtitle="Files imported into products, purchases, other sales and stock movements"
         actions={<ImportButton kind="purchases" label="New import" primary />}
       />
       <PageBody>
@@ -61,7 +61,7 @@ export default async function ImportsPage({
               {
                 name: "kind",
                 label: "All types",
-                options: (["products", "purchases", "movements"] as const).map((k) => ({
+                options: (["products", "purchases", "sales", "movements"] as const).map((k) => ({
                   value: k,
                   label: KIND_LABEL[k],
                 })),
@@ -86,7 +86,7 @@ export default async function ImportsPage({
                     Clear filters
                   </Link>
                 ) : (
-                  "Import purchases, stock counts or products from a CSV or Excel file."
+                  "Import purchases, sales, stock counts or products from a CSV or Excel file."
                 )}
               </EmptyState>
             </div>

@@ -18,11 +18,12 @@ import {
   autoMap,
   validateRows,
 } from "@/lib/import-kinds";
+import { CHANNEL_LABEL, SALE_CHANNELS, type SaleChannel } from "@/lib/sale-channels";
 import { type Sheet, downloadCsv, readSpreadsheet } from "@/lib/spreadsheet";
 import { importContext, runImport } from "./actions";
 
 const STEPS = ["1. Upload", "2. Map columns", "3. Preview", "4. Confirm"];
-const KINDS: ImportKind[] = ["products", "purchases", "movements"];
+const KINDS: ImportKind[] = ["products", "purchases", "sales", "movements"];
 
 function Wizard({ initialKind, onClose }: { initialKind: ImportKind; onClose: () => void }) {
   const [step, setStep] = useState(0);
@@ -33,6 +34,9 @@ function Wizard({ initialKind, onClose }: { initialKind: ImportKind; onClose: ()
   const [result, setResult] = useState<ValidationResult | null>(null);
   const [skip, setSkip] = useState(true);
   const [unknownItems, setUnknownItems] = useState<UnknownItems>("error");
+  /** Sales: channel for rows that don't say, and whether stock changes. */
+  const [channel, setChannel] = useState<SaleChannel | "">("");
+  const [reduceStock, setReduceStock] = useState(true);
   const [reading, setReading] = useState(false);
   const [over, setOver] = useState(false);
   const [pending, start] = useTransition();
@@ -60,7 +64,9 @@ function Wizard({ initialKind, onClose }: { initialKind: ImportKind; onClose: ()
     start(async () => {
       if (!sheet) return;
       ctx.current ??= await importContext();
-      setResult(validateRows(kind, sheet, mapping, ctx.current, { unknownItems }));
+      setResult(
+        validateRows(kind, sheet, mapping, ctx.current, { unknownItems, channel, reduceStock }),
+      );
       setStep(2);
     });
 
@@ -74,6 +80,7 @@ function Wizard({ initialKind, onClose }: { initialKind: ImportKind; onClose: ()
         totalRows: sheet.rows.length,
         errors: result.errors,
         rows: result.ready,
+        ...(kind === "sales" ? { reduceStock } : {}),
       });
       if (!r.ok) return toast.error(r.error);
       toast.show(r.message, { label: "View history", onClick: () => router.push("/imports") });
@@ -370,6 +377,80 @@ function Wizard({ initialKind, onClose }: { initialKind: ImportKind; onClose: ()
                 Custom items never change stock and never create a product on the website.
               </span>
             </fieldset>
+          ) : null}
+          {kind === "sales" ? (
+            <>
+              <fieldset className="m-0 flex flex-col gap-2 rounded-[12px] border-0 bg-[#f7f6f3] p-3">
+                <legend className="float-left mb-1 p-0 text-[14px] font-semibold">Stock</legend>
+                {(
+                  [
+                    [true, "Take catalogue items off stock"],
+                    [
+                      false,
+                      "Don't change stock: these are past sales and stock was counted after them",
+                    ],
+                  ] as const
+                ).map(([value, label]) => (
+                  <label
+                    key={String(value)}
+                    className="clear-both flex cursor-pointer items-center gap-2 text-[14px]"
+                  >
+                    <input
+                      type="radio"
+                      name="imp-stock"
+                      checked={reduceStock === value}
+                      onChange={() => setReduceStock(value)}
+                      className="accent-forest-600"
+                    />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+              <fieldset className="m-0 flex flex-col gap-2 rounded-[12px] border-0 bg-[#f7f6f3] p-3">
+                <legend className="float-left mb-1 p-0 text-[14px] font-semibold">
+                  Rows without a channel
+                </legend>
+                <select
+                  aria-label="Channel for rows without one"
+                  value={channel}
+                  onChange={(e) => setChannel(e.target.value as SaleChannel | "")}
+                  className="text-admin-text clear-both h-10 w-full max-w-[360px] cursor-pointer rounded-[10px] border border-[#d4d4d1] bg-white px-3 text-[14px]"
+                >
+                  <option value="">Show them as errors</option>
+                  {SALE_CHANNELS.map((c) => (
+                    <option key={c} value={c}>
+                      Record them as {CHANNEL_LABEL[c]}
+                    </option>
+                  ))}
+                </select>
+              </fieldset>
+              <fieldset className="m-0 flex flex-col gap-2 rounded-[12px] border-0 bg-[#f7f6f3] p-3">
+                <legend className="float-left mb-1 p-0 text-[14px] font-semibold">
+                  Items that aren&apos;t in the catalogue
+                </legend>
+                <span className="text-admin-muted clear-both text-[14px]">
+                  Catalogue items are matched by SKU or exact product name and size. Rows marked
+                  Custom in an Item type column are always custom.
+                </span>
+                {(
+                  [
+                    ["error", "Show them as errors, so I can check them"],
+                    ["inventory", "Record them as custom items (stock doesn't change)"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <label key={value} className="flex cursor-pointer items-center gap-2 text-[14px]">
+                    <input
+                      type="radio"
+                      name="imp-unknown-sale"
+                      checked={unknownItems === value}
+                      onChange={() => setUnknownItems(value)}
+                      className="accent-forest-600"
+                    />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+            </>
           ) : null}
           {missing.length || movementsNeedOne ? (
             <p className="m-0 text-[14px] text-[#b42318]">

@@ -11,6 +11,8 @@ interface TabTable {
   kpis: [string, Cell][];
   weekly: string;
   values: number[];
+  /** A second table (Sales: by channel). */
+  extra?: { title: string; header: string[]; rows: Cell[][] };
 }
 
 function tabTable(r: Reports, tab: ReportTab): TabTable {
@@ -70,25 +72,30 @@ function tabTable(r: Reports, tab: ReportTab): TabTable {
   const s = r.sales;
   return {
     title: "Sales by city",
-    header: ["City", "Orders", "Units", "Sales (PKR)"],
+    header: ["City", "Orders and sales", "Units", "Sales (PKR)"],
     rows: s.byCity.map((c) => [c.city, c.orders, c.units, c.sales]),
     kpis: [
       ["Gross sales (PKR)", s.gross],
       ["Gross sales change (%)", s.grossChange],
-      ["Orders", s.orders],
-      ["Orders change (%)", s.ordersChange],
-      ["Average order (PKR)", s.aov],
+      ["Orders and sales", s.orders],
+      ["Orders and sales change (%)", s.ordersChange],
+      ["Average sale (PKR)", s.aov],
       ["Returns (PKR)", s.returnsTotal],
       ["Orders returned", s.returnsCount],
     ],
     weekly: "Sales (PKR)",
     values: s.weekly,
+    extra: {
+      title: "Sales by channel",
+      header: ["Channel", "Orders and sales", "Units", "Sales (PKR)"],
+      rows: s.byChannel.map((c) => [c.label, c.orders, c.units, c.sales]),
+    },
   };
 }
 
 /**
- * /export/report?tab=sales&range=30d&part=table|report
- * part=table: the card's table as CSV. part=report: headline numbers, the 12 weeks and the table
+ * /export/report?tab=sales&range=30d&part=table|channels|report
+ * part=table: the card's table as CSV (channels: the Sales tab's "Sales by channel"). part=report: headline numbers, the 12 weeks and the table
  * in one Excel sheet. `format` overrides either (csv, xlsx, pdf).
  */
 export async function GET(request: Request) {
@@ -102,7 +109,9 @@ export async function GET(request: Request) {
   const range = parseRange(Object.fromEntries(params));
   const r = await loadReports(range);
   const t = tabTable(r, tab);
-  const part = params.get("part") === "report" ? "report" : "table";
+  const partParam = params.get("part");
+  const part =
+    partParam === "report" ? "report" : partParam === "channels" && t.extra ? "channels" : "table";
   const format = params.get("format")
     ? parseFormat(params.get("format"))
     : part === "report"
@@ -111,6 +120,18 @@ export async function GET(request: Request) {
   const period = periodLabel(range.start, range.end);
   const slug = `report-${tab}`;
 
+  if (part === "channels" && t.extra) {
+    return exportResponse(
+      {
+        title: `${t.extra.title} · ${period}`,
+        slug: `${slug}-channels`,
+        header: t.extra.header,
+        rows: t.extra.rows,
+        numeric: [1, 2, 3],
+      },
+      format,
+    );
+  }
   if (part === "table") {
     return exportResponse(
       { title: `${t.title} · ${period}`, slug, header: t.header, rows: t.rows, numeric: [1, 2, 3] },
@@ -128,6 +149,9 @@ export async function GET(request: Request) {
     pad([]),
     pad(["Week starting", t.weekly]),
     ...r.weeks.map((w, i) => pad([w.label, Math.round(t.values[i] ?? 0)])),
+    ...(t.extra
+      ? [pad([]), pad([t.extra.title]), pad(t.extra.header), ...t.extra.rows.map(pad)]
+      : []),
     pad([]),
     pad([t.title]),
     t.header,

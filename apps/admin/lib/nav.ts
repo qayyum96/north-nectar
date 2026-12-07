@@ -28,6 +28,8 @@ export const NAV: NavGroup[] = [
     label: "Sales",
     items: [
       { label: "Orders", href: "/orders", icon: "orders", badge: "orders", phase: 2 },
+      // Store, wholesale, WhatsApp and marketplace sales, counted in the totals with orders.
+      { label: "Other sales", href: "/sales", icon: "cash", phase: 2 },
       { label: "Customers", href: "/customers", icon: "customers", phase: 2 },
       {
         label: "Vouchers",

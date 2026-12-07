@@ -30,6 +30,8 @@ export interface StockRow {
   available: number;
   reorderAt: number;
   unitCost: number | null;
+  /** Selling price on the website. */
+  price: number;
   status: StockStatus;
   value: number;
   productStatus: "active" | "draft";
@@ -57,13 +59,14 @@ export async function loadStock(supabase?: Supabase): Promise<StockRow[]> {
   const { data } = await db
     .from("product_variants")
     .select(
-      "id, label, sku, stock, reserved, reorder_at, unit_cost, sort_order, product:products(id, name, short_name, images, status, popularity_rank)",
+      "id, label, sku, price, stock, reserved, reorder_at, unit_cost, sort_order, product:products(id, name, short_name, images, status, popularity_rank)",
     )
     .order("sort_order");
   type Row = {
     id: string;
     label: string;
     sku: string;
+    price: number;
     stock: number;
     reserved: number;
     reorder_at: number;
@@ -101,6 +104,7 @@ export async function loadStock(supabase?: Supabase): Promise<StockRow[]> {
         available,
         reorderAt: r.reorder_at,
         unitCost: r.unit_cost,
+        price: r.price,
         status: stockStatus(available, r.reorder_at),
         value: r.stock * (r.unit_cost ?? 0),
         productStatus: r.product.status,
@@ -362,6 +366,7 @@ export interface MovementRow {
   reason: string | null;
   note: string | null;
   purchase_id: string | null;
+  sale_id: string | null;
   created_at: string;
   variant: {
     label: string;
@@ -400,7 +405,7 @@ export function parseMovementFilters(
 }
 
 const MOVEMENT_SELECT =
-  "id, variant_id, type, quantity, balance_after, unit_cost, unit_price, reference, reason, note, purchase_id, created_at, variant:product_variants!inner(label, sku, product:products!inner(id, name, short_name))";
+  "id, variant_id, type, quantity, balance_after, unit_cost, unit_price, reference, reason, note, purchase_id, sale_id, created_at, variant:product_variants!inner(label, sku, product:products!inner(id, name, short_name))";
 
 export function movementQuery(supabase: Supabase, f: Omit<MovementFilters, "page">, count = false) {
   let q = supabase
@@ -459,7 +464,7 @@ export async function loadMovements(f: MovementFilters) {
 
 export interface ImportRow {
   id: string;
-  kind: "products" | "purchases" | "movements";
+  kind: "products" | "purchases" | "movements" | "sales";
   file_name: string;
   file_size: number;
   total_rows: number;

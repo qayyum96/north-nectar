@@ -45,6 +45,8 @@ export const ICONS = {
   sort: "M7 4v16M4 7l3-3 3 3M17 20V4M14 17l3 3 3-3",
   columns: "M4 5h16v14H4zM10 5v14M15 5v14",
   rows: "M4 6h16M4 12h16M4 18h16",
+  /** A banknote: sales made outside the website. */
+  cash: "M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6.5 9v.01M17.5 15v.01",
 } as const;
 
 export type IconName = keyof typeof ICONS;
