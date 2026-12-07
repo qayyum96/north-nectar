@@ -2,6 +2,7 @@ import type { Product } from "@northnectar/types";
 import { cn } from "@northnectar/ui";
 import Image from "next/image";
 import { IntentLink as Link } from "@/components/ui/intent-link";
+import { CardRating } from "@/features/reviews/card-rating";
 import { productPath, wholesaleEnquiryPath } from "@/lib/routes";
 import { ProductCardPurchase } from "./product-card-purchase";
 import { toPurchasable } from "./purchasable";
@@ -20,7 +21,8 @@ const BADGE_TONES: Record<string, string> = {
 /**
  * Product card, matched to the mockup: full card from 768px (image padded 14px, tagline, size chips,
  * 46px button) and the compact card below it (8px image padding, 15px type, "Add" button).
- * The product name is a stretched link, so the whole card is clickable with one tab stop.
+ * The product name is a stretched link, so the whole card is clickable with one tab stop. Server
+ * component only: the rating is read from the database.
  */
 export function ProductCard({
   product,
@@ -82,6 +84,7 @@ export function ProductCard({
             {product.name}
           </Link>
         </Heading>
+        <CardRating productId={product.id} />
         <p className="m-0 hidden text-[14px] leading-[1.5] text-[#5e5a4e] md:block">
           {product.tagline}
         </p>
