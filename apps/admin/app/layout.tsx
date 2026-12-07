@@ -22,7 +22,8 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en-PK" className={inter.variable}>
-      <body>{children}</body>
+      {/* Browser extensions (ColorZilla, Grammarly) add attributes to <body> before React starts. */}
+      <body suppressHydrationWarning>{children}</body>
     </html>
   );
 }

@@ -8,10 +8,10 @@ import { ExportDialog } from "@/components/export-dialog";
 import { Icon } from "@/components/icon";
 import { RowMenu } from "@/components/menus";
 import { useToast } from "@/components/toast";
-import { Avatar, StatusBadge, buttonStyles, tableStyles } from "@/components/ui";
+import { Avatar, StatusBadge, buttonStyles, extraButtonStyles, tableStyles } from "@/components/ui";
 import { ORDER_COLUMNS, type OrderColumn } from "@/lib/order-columns";
 import { confirmOrders } from "./actions";
-import { CancelOrderDialog } from "./order-dialogs";
+import { CancelOrderDialog, DeleteOrdersDialog } from "./order-dialogs";
 
 export interface OrderRowView {
   id: string;
@@ -35,17 +35,21 @@ export function OrdersTable({
   compact,
   exportColumns,
   filterQuery,
+  canDelete,
 }: {
   rows: OrderRowView[];
   hidden: OrderColumn[];
   compact: boolean;
   exportColumns: { key: string; label: string; on: boolean }[];
   filterQuery: string;
+  /** Owners can delete orders. */
+  canDelete: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
   const [selected, setSelected] = useState<string[]>([]);
   const [cancelling, setCancelling] = useState<OrderRowView | null>(null);
+  const [deleting, setDeleting] = useState<OrderRowView[]>([]);
   const [exporting, setExporting] = useState(false);
   const [pending, start] = useTransition();
 
@@ -98,6 +102,16 @@ export function OrdersTable({
             <Icon name="download" size={16} />
             Export selected
           </button>
+          {canDelete ? (
+            <button
+              type="button"
+              className={extraButtonStyles.danger}
+              onClick={() => setDeleting(rows.filter((r) => selected.includes(r.id)))}
+            >
+              <Icon name="trash" size={16} />
+              Delete
+            </button>
+          ) : null}
           <button type="button" className={buttonStyles.secondary} onClick={() => setSelected([])}>
             Clear
           </button>
@@ -216,6 +230,9 @@ export function OrdersTable({
                       ...(r.fulfilment === "pending" || r.fulfilment === "confirmed"
                         ? [{ label: "Cancel", danger: true, onSelect: () => setCancelling(r) }]
                         : []),
+                      ...(canDelete
+                        ? [{ label: "Delete", danger: true, onSelect: () => setDeleting([r]) }]
+                        : []),
                     ]}
                   />
                 </span>
@@ -259,6 +276,24 @@ export function OrdersTable({
           number={cancelling.number}
           units={cancelling.units}
           customerFirstName={cancelling.firstName}
+        />
+      ) : null}
+      {deleting.length > 0 ? (
+        <DeleteOrdersDialog
+          orders={deleting.map((r) => ({
+            id: r.id,
+            number: r.number,
+            units: r.units,
+            fulfilment: r.fulfilment,
+            paid: r.paymentStatus === "paid",
+          }))}
+          onClose={() => setDeleting([])}
+          onDeleted={() => {
+            const gone = deleting.map((r) => r.id);
+            setSelected((s) => s.filter((x) => !gone.includes(x)));
+            setDeleting([]);
+            router.refresh();
+          }}
         />
       ) : null}
       <ExportDialog

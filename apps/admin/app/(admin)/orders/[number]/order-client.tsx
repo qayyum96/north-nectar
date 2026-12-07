@@ -23,7 +23,12 @@ import {
   setPaymentStatus,
   updateOrderStatus,
 } from "../actions";
-import { CancelOrderDialog, ReturnOrderDialog, useOrderAction } from "../order-dialogs";
+import {
+  CancelOrderDialog,
+  DeleteOrdersDialog,
+  ReturnOrderDialog,
+  useOrderAction,
+} from "../order-dialogs";
 
 const COURIERS = ["Leopards Courier", "TCS", "M&P", "PostEx", "Trax", "Pakistan Post"];
 
@@ -34,16 +39,20 @@ interface OrderRef {
   customerFirstName: string;
 }
 
-/** Print, cancel and the next step (Confirm → Mark as shipped → Mark as delivered). */
+/** Print, delete (owners), cancel and the next step (Confirm → Mark as shipped → Mark as delivered). */
 export function OrderHeaderActions({
   order,
   status,
   paid,
+  canDelete,
 }: {
   order: OrderRef;
   status: string;
   paid: boolean;
+  canDelete: boolean;
 }) {
+  const router = useRouter();
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [returnOpen, setReturnOpen] = useState(false);
   const { pending, run } = useOrderAction(order.id);
@@ -74,6 +83,16 @@ export function OrderHeaderActions({
         <Icon name="print" size={16} />
         Print invoice
       </a>
+      {canDelete ? (
+        <button
+          type="button"
+          className={extraButtonStyles.danger}
+          onClick={() => setDeleteOpen(true)}
+        >
+          <Icon name="trash" size={16} />
+          Delete
+        </button>
+      ) : null}
       {status === "pending" || status === "confirmed" ? (
         <button
           type="button"
@@ -125,6 +144,19 @@ export function OrderHeaderActions({
           <Icon name="check" size={16} />
           Mark as delivered
         </button>
+      ) : null}
+      {deleteOpen ? (
+        <DeleteOrdersDialog
+          orders={[
+            { id: order.id, number: order.number, units: order.units, fulfilment: status, paid },
+          ]}
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={() => {
+            // This page no longer exists: go to the list, then reload the counts.
+            router.replace("/orders");
+            router.refresh();
+          }}
+        />
       ) : null}
       <CancelOrderDialog
         open={cancelOpen}

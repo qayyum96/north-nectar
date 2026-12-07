@@ -162,6 +162,30 @@ export async function setPaymentStatus(input: {
   };
 }
 
+const deleteInput = z.object({
+  orderIds: z.array(id).min(1).max(200),
+  restock: z.boolean(),
+});
+
+/**
+ * Deletes orders for good (owners only, checked again in the database). Units held by open orders are
+ * released; `restock` also puts back the units of shipped and delivered ones. The page is not
+ * revalidated here: the order's own page would turn into "not found" before the browser leaves it.
+ */
+export async function deleteOrders(input: z.input<typeof deleteInput>): Promise<ActionResult> {
+  await requireStaff(["owner"]);
+  const parsed = deleteInput.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Please select the orders again." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("admin_delete_orders", {
+    p_orders: parsed.data.orderIds,
+    p_restock: parsed.data.restock,
+  });
+  if (error) return { ok: false, error: friendlyError(error.message) };
+  const n = Number(data);
+  return { ok: true, message: n === 1 ? "Order deleted" : `${n} orders deleted` };
+}
+
 /** Confirm several pending orders at once (orders list bulk bar). */
 export async function confirmOrders(orderIds: string[]): Promise<ActionResult> {
   await requireStaff();

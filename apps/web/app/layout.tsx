@@ -82,7 +82,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
 
   return (
     <html lang={siteConfig.locale} className={`${figtree.variable} ${oswald.variable}`}>
-      <body>
+      {/* Browser extensions (ColorZilla, Grammarly) add attributes to <body> before React starts. */}
+      <body suppressHydrationWarning>
         <TrackingBootstrap />
         <CommerceSettingsProvider value={commerceSettings}>
           {children}

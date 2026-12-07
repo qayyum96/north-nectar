@@ -188,7 +188,7 @@ export default async function MovementsPage({
                     const price =
                       m.type === "sale" || m.type === "return" ? m.unit_price : m.unit_cost;
                     const ref = m.reference ?? "";
-                    const href = ref.startsWith("#NN")
+                    const href = data.orderNumbers.has(ref.slice(1))
                       ? `/orders/${ref.slice(1)}`
                       : ref.startsWith("PO-") && m.purchase_id
                         ? `/purchases/${m.purchase_id}`

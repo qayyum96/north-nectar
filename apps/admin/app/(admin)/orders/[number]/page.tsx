@@ -75,7 +75,7 @@ function paymentNote(o: OrderDetail): string {
 }
 
 export default async function OrderPage({ params }: { params: Promise<{ number: string }> }) {
-  await requireStaff();
+  const staff = await requireStaff();
   const { number } = await params;
   const o = await loadOrder(number);
   if (!o) notFound();
@@ -108,6 +108,7 @@ export default async function OrderPage({ params }: { params: Promise<{ number: 
             order={{ id: o.id, number: o.number, units, customerFirstName: firstName(name) }}
             status={o.fulfilment_status}
             paid={o.payment_status === "paid"}
+            canDelete={staff.role === "owner"}
           />
         }
       />

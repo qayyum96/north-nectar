@@ -30,7 +30,7 @@ export default async function OrdersPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requireStaff();
+  const staff = await requireStaff();
   const sp = await searchParams;
   const filters = parseOrderFilters(sp);
   const [list, kpis, jar] = await Promise.all([loadOrderList(filters), loadOrderKpis(), cookies()]);
@@ -233,6 +233,7 @@ export default async function OrdersPage({
                 compact={compact}
                 exportColumns={ORDER_EXPORT_COLUMNS}
                 filterQuery={filterQuery}
+                canDelete={staff.role === "owner"}
               />
               <Pagination
                 shown={rows.length}

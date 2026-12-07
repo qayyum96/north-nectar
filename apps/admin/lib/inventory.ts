@@ -428,6 +428,14 @@ export async function loadMovements(f: MovementFilters) {
     ),
     supabase.from("stock_movements").select("created_at").order("created_at").limit(1),
   ]);
+  // Deleted orders keep their stock movements, so only orders that still exist get a link.
+  const shown = (page.data ?? []) as unknown as MovementRow[];
+  const numbers = [
+    ...new Set(shown.flatMap((m) => (m.reference?.startsWith("#") ? [m.reference.slice(1)] : []))),
+  ];
+  const { data: existing } = numbers.length
+    ? await supabase.from("orders").select("number").in("number", numbers)
+    : { data: [] };
   const rows = all;
   const sum = (t: MovementType, pick: (m: MovementRow) => number) =>
     rows.filter((m) => m.type === t).reduce((s, m) => s + pick(m), 0);
@@ -438,7 +446,8 @@ export async function loadMovements(f: MovementFilters) {
   const soldCost = sum("sale", (m) => -m.quantity * (m.unit_cost ?? 0));
   const costKnown = rows.filter((m) => m.type === "sale").every((m) => m.unit_cost !== null);
   return {
-    rows: (page.data ?? []) as unknown as MovementRow[],
+    rows: shown,
+    orderNumbers: new Set((existing ?? []).map((o) => o.number as string)),
     count: page.count ?? 0,
     since: (earliest.data?.[0] as { created_at: string } | undefined)?.created_at ?? null,
     kpis: {

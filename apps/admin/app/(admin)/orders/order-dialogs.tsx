@@ -6,7 +6,13 @@ import { DangerButton, Dialog } from "@/components/dialog";
 import { useToast } from "@/components/toast";
 import { buttonStyles, Field, SelectBox } from "@/components/ui";
 import type { WhatsappKind } from "@/lib/orders";
-import { type ActionResult, logWhatsapp, setPaymentStatus, updateOrderStatus } from "./actions";
+import {
+  type ActionResult,
+  deleteOrders,
+  logWhatsapp,
+  setPaymentStatus,
+  updateOrderStatus,
+} from "./actions";
 
 const CANCEL_REASONS = [
   "Customer changed their mind",
@@ -217,6 +223,115 @@ export function ReturnOrderDialog({
             />
             <span>Mark the payment as refunded</span>
           </label>
+        ) : null}
+      </div>
+    </Dialog>
+  );
+}
+
+export interface DeletableOrder {
+  id: string;
+  number: string;
+  units: number;
+  fulfilment: string;
+  paid: boolean;
+}
+
+/** Permanent delete (owners only), for one order or the selected ones. Mount it only while open. */
+export function DeleteOrdersDialog({
+  orders,
+  onClose,
+  onDeleted,
+}: {
+  orders: DeletableOrder[];
+  onClose: () => void;
+  /** Runs once they are gone; the caller leaves or refreshes the page. */
+  onDeleted: () => void;
+}) {
+  const toast = useToast();
+  const [pending, start] = useTransition();
+  const [restock, setRestock] = useState(false);
+
+  const one = orders.length === 1 ? orders[0] : undefined;
+  const unitsOf = (...statuses: string[]) =>
+    orders.filter((o) => statuses.includes(o.fulfilment)).reduce((s, o) => s + o.units, 0);
+  const held = unitsOf("pending", "confirmed");
+  const sent = unitsOf("shipped", "delivered");
+  const open = orders.some((o) => ["pending", "confirmed"].includes(o.fulfilment));
+  const paid = orders.filter((o) => o.paid).length;
+  const it = one ? "it" : "them";
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={one ? `Delete order #${one.number}?` : `Delete ${orders.length} orders?`}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={buttonStyles.secondary}>
+            {one ? "Keep order" : "Keep orders"}
+          </button>
+          <DangerButton
+            disabled={pending}
+            onClick={() =>
+              start(async () => {
+                const result = await deleteOrders({ orderIds: orders.map((o) => o.id), restock });
+                if (!result.ok) {
+                  toast.error(result.error);
+                  return;
+                }
+                toast.show(one ? `Order #${one.number} deleted` : result.message);
+                onDeleted();
+              })
+            }
+          >
+            {pending ? "Deleting…" : one ? "Delete order" : `Delete ${orders.length} orders`}
+          </DangerButton>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-[14px] leading-[1.6]">
+        {one ? null : (
+          <p className="m-0 max-h-[120px] overflow-y-auto font-semibold">
+            {orders.map((o) => `#${o.number}`).join(", ")}
+          </p>
+        )}
+        <p className="m-0">
+          <strong>This can&apos;t be undone.</strong> The {one ? "order" : "orders"}, items and
+          timeline are removed, also from your sales totals and the customer&apos;s account.
+        </p>
+        {paid > 0 ? (
+          <p className="m-0 rounded-[10px] bg-[#fde8e6] px-3 py-[10px] text-[#9b2c22]">
+            {one ? "This order is" : `${paid} of these ${paid === 1 ? "is" : "are"}`} marked as
+            paid. Deleting {it} takes that money out of your reports.
+          </p>
+        ) : null}
+        {held > 0 ? (
+          <p className="text-admin-muted m-0">
+            The {held} reserved {held === 1 ? "unit goes" : "units go"} back to stock.
+          </p>
+        ) : null}
+        {sent > 0 ? (
+          <label className="inline-flex cursor-pointer items-start gap-2">
+            <input
+              type="checkbox"
+              checked={restock}
+              onChange={(e) => setRestock(e.target.checked)}
+              className="mt-[5px] size-4 accent-forest-600"
+            />
+            <span>
+              Put the {sent} shipped {sent === 1 ? "unit" : "units"} back in stock
+              <span className="text-admin-muted block">
+                Tick this for a test order, where nothing really left the store.
+              </span>
+            </span>
+          </label>
+        ) : null}
+        {open ? (
+          <p className="text-admin-muted m-0">
+            If the customer changed their mind, cancel {one ? "the order" : "the orders"} instead,
+            so you keep a record.
+          </p>
         ) : null}
       </div>
     </Dialog>
