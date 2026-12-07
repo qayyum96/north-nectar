@@ -7,6 +7,7 @@ import { loadMyVouchers, type MyVoucher } from "@/features/account/data";
 import { useCustomer } from "@/features/account/use-customer";
 import { useCartStore } from "@/features/cart/store";
 import { voucherScopeLabel, voucherSubtotal, voucherValueLabel } from "@/lib/constants/commerce";
+import { STALE_PAGE_MESSAGE, isStalePage } from "@/lib/stale-page";
 import { applyVoucher } from "./actions";
 
 const copy = cartContent.page.summary;
@@ -36,8 +37,8 @@ export function VoucherForm() {
         } else {
           setMessage(result.message);
         }
-      } catch {
-        setMessage(copy.codeError);
+      } catch (error) {
+        setMessage(isStalePage(error) ? STALE_PAGE_MESSAGE : copy.codeError);
       }
     });
   };

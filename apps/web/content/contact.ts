@@ -38,6 +38,11 @@ export const contactContent = {
     requiredNote: "Fields marked * are required.",
     submit: "Send message",
     sending: "Sending…",
+    errors: {
+      updated:
+        "Your message is not sent yet. The site was updated while you were writing, so we refreshed this page and kept your message. Please send it again.",
+      generic: `Sorry, your message could not be sent. Please try again, or WhatsApp us on ${contact.phoneDisplay}.`,
+    },
     success: {
       title: "Message sent",
       /** Rendered as: Thank you, {name}. We will reply to <strong>{email}</strong> within… */

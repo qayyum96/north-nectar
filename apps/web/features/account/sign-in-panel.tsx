@@ -37,8 +37,9 @@ function friendlyError(message: string): string {
 }
 
 /**
- * Sign in without a password: a 6-digit code sent by email, or Google. New customers get an
- * account automatically; orders placed with the same email appear in "My orders".
+ * Sign in without a password: a one-time code sent by email (Supabase sets its length), or Google.
+ * New customers get an account automatically; orders placed with the same email appear in "My
+ * orders".
  */
 export function SignInPanel() {
   const google = useGoogleEnabled();
@@ -110,7 +111,7 @@ export function SignInPanel() {
         <p className="m-0 text-[16px] leading-[1.55] text-[#4d4a40]">
           {step === "email"
             ? "No password needed. Use the email you gave at checkout to see your orders."
-            : `We sent a 6-digit code to ${email}. It may take a minute; check your spam folder too.`}
+            : `We sent a sign-in code to ${email}. It may take a minute; check your spam folder too.`}
         </p>
       </div>
 
@@ -186,14 +187,13 @@ export function SignInPanel() {
       ) : (
         <form onSubmit={verify} className="flex flex-col gap-3" noValidate>
           <label htmlFor="acc-code" className="text-[15px] font-semibold text-ink">
-            6-digit code
+            Code from the email
           </label>
           <input
             id="acc-code"
             inputMode="numeric"
             autoComplete="one-time-code"
-            maxLength={8}
-            placeholder="123456"
+            maxLength={10}
             value={code}
             onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
             className={cn(input, "text-center text-[22px] tracking-[0.3em]")}

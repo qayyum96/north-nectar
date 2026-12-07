@@ -22,6 +22,7 @@ import {
 import { useCommerceSettings, useReplaceCommerceSettings } from "@/features/cart/commerce-settings";
 import { saveAddress, type SavedAddress } from "@/features/account/data";
 import { formatMobile, normalisePakistanMobile } from "@/lib/commerce/phone";
+import { STALE_PAGE_MESSAGE, isStalePage, reloadKeeping, takeKept } from "@/lib/stale-page";
 import { placeOrder } from "./actions";
 import { useSavedCheckoutDetails } from "./saved-details";
 import { LockIcon } from "./lock-icon";
@@ -92,6 +93,16 @@ export function CheckoutForm() {
     ],
   });
   const address = { city: city === "Other" ? cityOther : city, province };
+
+  // Back after a reload because the shop was updated mid-checkout: put the details back.
+  useEffect(() => {
+    const kept = takeKept<CheckoutInput>("checkout");
+    if (!kept) return;
+    for (const [field, value] of Object.entries(kept))
+      if (field in checkoutDefaults) setValue(field as CheckoutField, value);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from sessionStorage
+    setFormError(copy.errors.updated);
+  }, [setValue]);
 
   // Signed-in customers: fill in their email, number and default address (only empty fields, so
   // nothing typed is overwritten), and let them switch between saved addresses.
@@ -239,8 +250,9 @@ export function CheckoutForm() {
         } else {
           setFormError(result.message);
         }
-      } catch {
-        setFormError(copy.errors.generic);
+      } catch (error) {
+        if (isStalePage(error) && reloadKeeping("checkout", getValues())) return;
+        setFormError(isStalePage(error) ? STALE_PAGE_MESSAGE : copy.errors.generic);
       }
     });
   };

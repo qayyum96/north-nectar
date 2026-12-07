@@ -85,6 +85,9 @@ export const checkoutContent = {
     priceChanged:
       "Some prices changed while you were checking out. Your order summary now shows the current total. Please review it and place your order again.",
     tooMany: `You already have several orders waiting to be confirmed. Please WhatsApp us on ${siteConfig.contact.phoneDisplay} and we will help you with this one.`,
+    /** The shop was updated while the page was open; the page reloaded with the details kept. */
+    updated:
+      "Your order is not placed yet. The shop was updated while you were checking out, so we refreshed this page and kept your details. Please check them and place your order again.",
     generic: `Something went wrong and your order was not placed. Please try again, or WhatsApp us on ${siteConfig.contact.phoneDisplay}.`,
   },
   footer: {

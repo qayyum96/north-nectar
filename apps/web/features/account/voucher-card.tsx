@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { useCartStore } from "@/features/cart/store";
 import { applyVoucher } from "@/features/vouchers/actions";
+import { STALE_PAGE_MESSAGE, isStalePage } from "@/lib/stale-page";
 import { voucherScopeLabel, voucherValueLabel } from "@/lib/constants/commerce";
 import type { MyVoucher } from "./data";
 import { dateTime } from "./orders";
@@ -43,8 +44,12 @@ export function VoucherCard({
         if (!result.ok) return setMessage(result.message);
         setVoucher(result.voucher);
         router.push("/cart");
-      } catch {
-        setMessage("We couldn't apply this voucher. Please try again.");
+      } catch (error) {
+        setMessage(
+          isStalePage(error)
+            ? STALE_PAGE_MESSAGE
+            : "We couldn't apply this voucher. Please try again.",
+        );
       }
     });
 

@@ -5,16 +5,10 @@ import { CONTACT_SUBJECTS } from "@northnectar/types";
 import { AlertCircleIcon, CheckIcon, ChevronDownIcon, cn } from "@northnectar/ui";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import {
-  startTransition,
-  useActionState,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useActionState, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { contactContent } from "@/content/contact";
+import { STALE_PAGE_MESSAGE, isStalePage, reloadKeeping, takeKept } from "@/lib/stale-page";
 import { sendContactMessage } from "./actions";
 import {
   contactDefaults,
@@ -53,7 +47,7 @@ function useInitialValues(products: ContactProductOption[]): ContactInput {
 
 /** The contact form, prefilled from the URL. Render inside <Suspense> with <ContactFormFallback>. */
 export function ContactForm({ products }: { products: ContactProductOption[] }) {
-  return <ContactFormBody initial={useInitialValues(products)} />;
+  return <ContactFormBody initial={useInitialValues(products)} restore />;
 }
 
 /** Same form without URL prefill: the static HTML, shown until the URL has been read. */
@@ -63,11 +57,23 @@ export function ContactFormFallback() {
 
 /**
  * Validates in the browser with React Hook Form + Zod (errors on submit, then live as fields are
- * corrected), then posts to the Server Action, which validates again. Without JavaScript the form
- * still posts to the Server Action and renders its errors or success state.
+ * corrected), then calls the Server Action, which validates again. Without JavaScript the form still
+ * posts to the Server Action and renders its errors or success state.
  */
-function ContactFormBody({ initial }: { initial: ContactInput }) {
-  const [state, formAction, pending] = useActionState(sendContactMessage, initialState);
+function ContactFormBody({
+  initial,
+  restore = false,
+}: {
+  initial: ContactInput;
+  /** Put back what was typed before a reload (see lib/stale-page.ts). */
+  restore?: boolean;
+}) {
+  // `posted` is the result of a submit without JavaScript; `sent` of one with it, called directly so
+  // a lost connection or an outdated page shows a message here instead of the error page.
+  const [posted, formAction] = useActionState(sendContactMessage, initialState);
+  const [sent, setSent] = useState<ContactState | null>(null);
+  const [pending, startSending] = useTransition();
+  const state = sent ?? posted;
   const [dismissedId, setDismissedId] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const serverError = state.status === "error" ? state : null;
@@ -80,6 +86,7 @@ function ContactFormBody({ initial }: { initial: ContactInput }) {
     reset,
     setError,
     setFocus,
+    setValue,
     formState: { errors, isSubmitted },
   } = useForm<ContactInput, unknown, ContactValues>({
     resolver: zodResolver(contactSchema),
@@ -87,6 +94,20 @@ function ContactFormBody({ initial }: { initial: ContactInput }) {
     mode: "onSubmit",
     reValidateMode: "onChange",
   });
+
+  useEffect(() => {
+    const kept = restore ? takeKept<ContactInput>("contact") : null;
+    if (!kept) return;
+    for (const [field, value] of Object.entries(kept))
+      if (field in contactDefaults) setValue(field as ContactField, value);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from sessionStorage
+    setSent({
+      status: "error",
+      message: copy.errors.updated,
+      fieldErrors: {},
+      values: { ...contactDefaults, ...kept },
+    });
+  }, [restore, setValue]);
 
   // Errors only the server found (rare: the browser runs the same schema) join the client errors.
   useEffect(() => {
@@ -140,10 +161,23 @@ function ContactFormBody({ initial }: { initial: ContactInput }) {
     );
   }
 
-  const onValid = () => {
+  const onValid = (values: ContactValues) => {
     const form = formRef.current;
     if (!form) return;
-    startTransition(() => formAction(new FormData(form)));
+    const data = new FormData(form);
+    startSending(async () => {
+      try {
+        setSent(await sendContactMessage(state, data));
+      } catch (error) {
+        if (isStalePage(error) && reloadKeeping("contact", values)) return;
+        setSent({
+          status: "error",
+          message: isStalePage(error) ? STALE_PAGE_MESSAGE : copy.errors.generic,
+          fieldErrors: {},
+          values,
+        });
+      }
+    });
   };
 
   return (
