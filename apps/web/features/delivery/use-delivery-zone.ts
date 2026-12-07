@@ -9,26 +9,25 @@ import { useCommerceSettings } from "@/features/cart/commerce-settings";
 import { useDeliveryLocation } from "./location-store";
 
 export interface DeliveryZoneInfo {
-  /** The visitor's city (or province) once known in this browser. */
+  /** The visitor's city once known in this browser. */
   place: string | null;
-  /** Their delivery zone, or null while unknown. */
+  /** Their delivery zone, or null until a city is known: show no amounts until then. */
   zone: ShippingZone | null;
-  /** Free delivery from this order value: the zone's, or the lowest of all zones while unknown. */
-  freeOver: number | null;
-  /** True once the browser's saved location has been read (false on the server render). */
-  ready: boolean;
+  /** True when at least one zone offers free delivery. */
+  offersFree: boolean;
 }
 
-/** The free-delivery amount that applies to this visitor (see location-store.ts). */
+/**
+ * The delivery zone that applies to this visitor (see location-store.ts). A province alone is not
+ * enough: cities in one province can have different free-delivery amounts.
+ */
 export function useDeliveryZone(): DeliveryZoneInfo {
   const settings = useCommerceSettings();
   const { city, province, hasHydrated } = useDeliveryLocation();
-  const known = hasHydrated && Boolean(city || province);
-  const zone = known ? zoneFor(settings, city, province) : null;
+  const place = hasHydrated && city ? city : null;
   return {
-    place: known ? (city ?? province) : null,
-    zone,
-    freeOver: zone ? zone.freeOver : freeDeliveryThreshold(settings),
-    ready: hasHydrated,
+    place,
+    zone: place ? zoneFor(settings, place, province) : null,
+    offersFree: freeDeliveryThreshold(settings) !== null,
   };
 }

@@ -11,6 +11,7 @@ import { getDefaultVariant } from "@northnectar/data/utils";
 import { TrackViewItem } from "@/components/analytics/trackers";
 import { JsonLd } from "@/components/seo/json-ld";
 import { productContent, productDelivery, productShippingReturns } from "@/content/product";
+import { FreeDeliveryLine } from "@/features/delivery/delivery-promo";
 import { ProductDetailsTabs } from "@/features/products/detail/product-details-tabs";
 import { ProductGallery } from "@/features/products/detail/product-gallery";
 import {
@@ -74,7 +75,7 @@ function shippingFacts(settings: CommerceSettings): ShippingFacts {
   return { rate: fallback?.rate ?? f.maxRate, transitDays: [f.minDays, f.maxDays] };
 }
 
-const DELIVERY_ICONS = { banknote: BanknoteIcon, truck: TruckIcon, gift: GiftIcon } as const;
+const DELIVERY_ICONS = { banknote: BanknoteIcon, truck: TruckIcon } as const;
 
 function stockLabel(stock: number) {
   if (stock <= 0) return "Sold out";
@@ -204,6 +205,14 @@ export default async function ProductPage({ params }: Props) {
                     </li>
                   );
                 })}
+                {deliveryFacts(settings).freeOver !== null ? (
+                  <li className="flex items-center gap-[14px] border-b border-[#f0e9da] py-[14px] text-[15px] leading-[23px] last:border-b-0">
+                    <span className="flex h-[27px] flex-none items-center text-forest-600">
+                      <GiftIcon size={20} />
+                    </span>
+                    <FreeDeliveryLine />
+                  </li>
+                ) : null}
               </ul>
 
               <ul className="m-0 grid list-none grid-cols-3 gap-[10px] p-0">

@@ -22,7 +22,10 @@ const rateText = (f: ReturnType<typeof deliveryFacts>) =>
     ? formatPkr(f.minRate)
     : `${formatPkr(f.minRate)} to ${formatPkr(f.maxRate)} depending on your city`;
 
-/** Delivery box under the buy buttons: [bold part, rest], from Settings > Shipping and Payments. */
+/**
+ * Delivery box under the buy buttons: [bold part, rest], from Settings > Shipping and Payments. The
+ * free-delivery line depends on the visitor's city, so the page adds it with <FreeDeliveryLine>.
+ */
 export function productDelivery(settings: CommerceSettings) {
   const f = deliveryFacts(settings);
   return [
@@ -30,18 +33,7 @@ export function productDelivery(settings: CommerceSettings) {
       ? { icon: "banknote", strong: "Cash on delivery", text: "available across Pakistan" }
       : null,
     { icon: "truck", strong: `Delivered in ${f.days}`, text: "to every city" },
-    f.freeOver !== null
-      ? {
-          icon: "gift",
-          strong: "Free delivery",
-          text: f.freeOverVaries
-            ? `from ${formatPkr(f.freeOver)}, depending on your city`
-            : `on orders over ${formatPkr(f.freeOver)}`,
-        }
-      : null,
-  ].filter(
-    (r): r is { icon: "banknote" | "truck" | "gift"; strong: string; text: string } => r !== null,
-  );
+  ].filter((r): r is { icon: "banknote" | "truck"; strong: string; text: string } => r !== null);
 }
 
 /** "Shipping & returns" tab cards. */
@@ -56,7 +48,7 @@ export function productShippingReturns(settings: CommerceSettings) {
       : null,
     {
       title: "Delivery",
-      text: `${f.days}. ${rateText(f)}${f.freeOver === null ? "" : f.freeOverVaries ? `, or free from ${formatPkr(f.freeOver)} depending on your city` : `, or free on orders over ${formatPkr(f.freeOver)}`}.`,
+      text: `${f.days}. ${rateText(f)}${f.freeOver === null ? "" : ", or free on larger orders"}.`,
     },
     {
       title: "Easy returns",

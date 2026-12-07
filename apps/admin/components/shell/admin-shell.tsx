@@ -9,20 +9,13 @@ import { signOut } from "@/app/(auth)/actions";
 import { Icon } from "@/components/icon";
 import { ToastProvider } from "@/components/toast";
 import type { NavGroup } from "@/lib/nav";
-
-export interface ShellNotification {
-  id: string;
-  kind: "order" | "message";
-  title: string;
-  detail: string;
-  href: string;
-  time: string;
-}
+import type { LiveData } from "@/lib/notifications";
+import { LiveUpdates } from "./live-updates";
 
 export interface ShellProps {
   nav: NavGroup[];
-  counts: { orders: number; messages: number };
-  notifications: ShellNotification[];
+  /** Sidebar counts and notifications when the page loaded; LiveUpdates keeps them current. */
+  live: LiveData;
   staff: { name: string; email: string; role: string; initials: string };
   storefrontUrl: string;
   children: ReactNode;
@@ -36,7 +29,10 @@ function Sidebar({
   counts,
   storefrontUrl,
   onNavigate,
-}: Pick<ShellProps, "nav" | "counts" | "storefrontUrl"> & { onNavigate?: () => void }) {
+}: Pick<ShellProps, "nav" | "storefrontUrl"> & {
+  counts: LiveData["counts"];
+  onNavigate?: () => void;
+}) {
   const pathname = usePathname();
   const storeHost = storefrontUrl.replace(/^https?:\/\//, "");
   return (
@@ -143,14 +139,15 @@ const iconButton =
  * Admin chrome from the mockup: dark 56px top bar (logo, search with Ctrl K, notifications,
  * account) and the grey sidebar, which becomes a slide-over menu below 768px.
  */
-export function AdminShell({
-  nav,
-  counts,
-  notifications,
-  staff,
-  storefrontUrl,
-  children,
-}: ShellProps) {
+export function AdminShell({ nav, live: loaded, staff, storefrontUrl, children }: ShellProps) {
+  // The layout only runs again on a full load or refresh, so newer figures come from LiveUpdates.
+  const [live, setLive] = useState(loaded);
+  const [lastLoaded, setLastLoaded] = useState(loaded);
+  if (loaded !== lastLoaded) {
+    setLastLoaded(loaded);
+    setLive(loaded);
+  }
+  const { counts, notifications } = live;
   const router = useRouter();
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -178,6 +175,7 @@ export function AdminShell({
 
   return (
     <ToastProvider>
+      <LiveUpdates current={live} onChange={setLive} />
       <div className="bg-admin-bg min-h-screen">
         <header className="bg-admin-topbar sticky top-0 z-40 grid h-14 grid-cols-[1fr_auto] items-center gap-4 px-2 text-white md:grid-cols-[240px_1fr_240px] md:px-4">
           <div className="flex min-w-0 items-center gap-[10px]">

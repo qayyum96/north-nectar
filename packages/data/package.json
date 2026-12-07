@@ -9,7 +9,8 @@
     ".": "./src/index.ts",
     "./utils": "./src/product-utils.ts",
     "./commerce-settings": "./src/commerce-settings.ts",
-    "./order-emails": "./src/order-emails.ts"
+    "./order-emails": "./src/order-emails.ts",
+    "./contact-emails": "./src/contact-emails.ts"
   },
   "scripts": {
     "lint": "eslint .",

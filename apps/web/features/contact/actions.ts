@@ -1,7 +1,9 @@
 "use server";
 
 import type { ContactMessage } from "@northnectar/types";
+import { after } from "next/server";
 import { supabaseService } from "@/lib/supabase/server";
+import { sendContactEmails } from "./emails";
 import {
   contactDefaults,
   contactSchema,
@@ -18,7 +20,8 @@ const text = (formData: FormData, key: string) => {
 
 /**
  * Contact form Server Action. Validates with the same Zod schema as the browser, drops bot
- * submissions (honeypot) silently, and logs the message on the server.
+ * submissions (honeypot) silently, saves the message for the admin (Messages), then emails it to the
+ * shop and thanks the sender.
  */
 export async function sendContactMessage(
   _prev: ContactState,
@@ -80,7 +83,8 @@ export async function sendContactMessage(
       values,
     };
   }
-  // TODO(email): notify the shop by email (Resend) when RESEND_API_KEY is set.
+  // After the response, so a slow email never holds up the visitor.
+  after(() => sendContactEmails(message));
 
   return {
     status: "success",

@@ -216,7 +216,7 @@ function cheapestZone(settings: CommerceSettings): ShippingZone {
   );
 }
 
-/** Lowest free-delivery threshold, for the cart's "free delivery" progress bar (null = none). */
+/** Lowest free-delivery threshold (null = no zone offers it). Don't show it: amounts differ by city. */
 export function freeDeliveryThreshold(settings: CommerceSettings): number | null {
   const values = settings.zones.map((z) => z.freeOver).filter((v): v is number => v !== null);
   return values.length ? Math.min(...values) : null;
@@ -283,8 +283,6 @@ export function deliveryFacts(settings: CommerceSettings) {
     days: days(minDays, maxDays),
     /** Lowest free-delivery amount (null = never free). */
     freeOver: freeDeliveryThreshold(settings),
-    /** True when zones have different free-delivery amounts (copy then says "depending on your city"). */
-    freeOverVaries: new Set(zones.map((z) => z.freeOver)).size > 1,
     zones: [...zones].sort((a, b) => Number(a.isFallback) - Number(b.isFallback)),
     express: settings.express,
     cod: isPaymentEnabled(settings, "cod"),

@@ -14,12 +14,11 @@ const days = (a: number, b: number) => (a === b ? `${a}` : `${a} to ${b}`);
 /** Shipping policy with the rates from Settings > Shipping. */
 export function shippingPolicyFor(settings: CommerceSettings): PolicyDocument {
   const f = deliveryFacts(settings);
-  const freeOver = f.freeOver !== null ? formatPkr(f.freeOver) : null;
   return {
     path: "/shipping-policy",
     title: "Shipping Policy",
     shortTitle: "Shipping policy",
-    metaDescription: `How North Nectar delivers across Pakistan: delivery times, charges${freeOver ? `, free delivery ${f.freeOverVaries ? `from ${freeOver} depending on your city` : `over ${freeOver}`}` : ""}, cash on delivery and order tracking.`,
+    metaDescription: `How North Nectar delivers across Pakistan: delivery times, charges${f.freeOver !== null ? ", free delivery on larger orders" : ""}, cash on delivery and order tracking.`,
     status: "final",
     lastUpdated: "2026-12-05",
     intro: `We pack every order at our store in ${address.locality} and deliver to all cities and most towns in Pakistan through trusted courier partners.`,

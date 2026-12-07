@@ -1,6 +1,7 @@
 /**
- * Order emails (customer receipt, shipped / delivered / cancelled updates, new-order alert for the
- * shop), sent through the Resend HTTP API so they work on Cloudflare Workers without an SDK.
+ * Email sending and layout, and the order emails (customer receipt, shipped / delivered / cancelled
+ * updates, new-order alert for the shop). Contact form emails are in contact-emails.ts. Sent through
+ * the Resend HTTP API so they work on Cloudflare Workers without an SDK.
  *
  * Settings (Worker secrets / variables, on both the shop and the admin):
  *   RESEND_API_KEY      Resend API key (secret). Without it nothing is sent.
@@ -9,11 +10,12 @@
  * Sending never throws: a failed email is logged and the order carries on.
  */
 
-const SITE = "https://northnectar.com";
-const ADMIN = "https://admin.northnectar.com";
-const REPLY_TO = "info@northnectar.com";
-const WHATSAPP = "0316 4354407";
-const WHATSAPP_URL = "https://wa.me/923164354407";
+export const SITE = "https://northnectar.com";
+export const ADMIN = "https://admin.northnectar.com";
+/** The shop's inbox. */
+export const SHOP_EMAIL = "info@northnectar.com";
+export const WHATSAPP = "0316 4354407";
+export const WHATSAPP_URL = "https://wa.me/923164354407";
 
 export interface EmailOrder {
   number: string;
@@ -39,12 +41,17 @@ export interface Mail {
   subject: string;
   html: string;
   text: string;
+  /** Sender, when not EMAIL_FROM. Must be on the verified domain. */
+  from?: string;
+  /** Where replies go, when not the shop's inbox. */
+  replyTo?: string;
+  headers?: Record<string, string>;
 }
 
 export type OrderUpdate = "shipped" | "delivered" | "cancelled";
 
 const rs = (n: number) => `Rs ${new Intl.NumberFormat("en-PK").format(Math.round(n))}`;
-const esc = (s: string) =>
+export const esc = (s: string) =>
   s.replace(
     /[&<>"']/g,
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
@@ -126,7 +133,7 @@ const C = {
   muted: "#5f6b62",
 };
 
-function layout(preheader: string, body: string): string {
+export function layout(preheader: string, body: string): string {
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"></head>
 <body style="margin:0;padding:0;background:${C.cream};font-family:Arial,Helvetica,sans-serif;color:#1d2a21">
 <div style="display:none;max-height:0;overflow:hidden">${esc(preheader)}</div>
@@ -140,12 +147,13 @@ North Nectar · Sadiqabad, Rawalpindi · <a href="${SITE}" style="color:${C.gree
 </table></td></tr></table></body></html>`;
 }
 
-const h1 = (s: string) =>
+export const h1 = (s: string) =>
   `<h1 style="margin:0 0 12px;font-size:22px;line-height:28px;color:${C.green}">${s}</h1>`;
-const p = (s: string) => `<p style="margin:0 0 14px;font-size:15px;line-height:22px">${s}</p>`;
-const button = (href: string, label: string) =>
+export const p = (s: string) =>
+  `<p style="margin:0 0 14px;font-size:15px;line-height:22px">${s}</p>`;
+export const button = (href: string, label: string) =>
   `<p style="margin:20px 0"><a href="${href}" style="display:inline-block;background:${C.green};color:#ffffff;text-decoration:none;font-weight:bold;font-size:14px;padding:12px 22px;border-radius:8px">${label}</a></p>`;
-const box = (s: string) =>
+export const box = (s: string) =>
   `<div style="background:${C.cream};border-radius:8px;padding:14px 16px;margin:0 0 16px;font-size:14px;line-height:21px">${s}</div>`;
 
 function itemsTable(o: EmailOrder): string {
@@ -180,7 +188,7 @@ const textItems = (o: EmailOrder) =>
     `Total: ${rs(o.total)}`,
   ].join("\n");
 
-const textFooter = `\n\nQuestions? Reply to this email or WhatsApp ${WHATSAPP}.\nNorth Nectar · northnectar.com`;
+export const textFooter = `\n\nQuestions? Reply to this email or WhatsApp ${WHATSAPP}.\nNorth Nectar · northnectar.com`;
 
 /* ---------- Emails ---------- */
 
@@ -339,12 +347,13 @@ export async function sendMail(mail: Mail, idempotencyKey?: string): Promise<boo
         ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
       },
       body: JSON.stringify({
-        from: settings.from,
+        from: mail.from ?? settings.from,
         to: mail.to,
-        reply_to: REPLY_TO,
+        reply_to: mail.replyTo ?? SHOP_EMAIL,
         subject: mail.subject,
         html: mail.html,
         text: mail.text,
+        ...(mail.headers ? { headers: mail.headers } : {}),
       }),
     });
     if (!res.ok) {
