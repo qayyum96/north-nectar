@@ -13,8 +13,8 @@ const BADGE_TONES: Record<string, string> = {
 };
 
 /**
- * Product gallery (mockup): 88px thumbnails in a column on desktop, 72px in a row below the image
- * on mobile; square main image (24px radius) with badge and "1 / 4" counter. The first image is
+ * Product gallery (mockup): 88px thumbnails in a column on desktop, up to 72px in a row below the
+ * image on mobile (smaller when there are many, then the row scrolls); square main image (24px radius) with badge and "1 / 4" counter. The first image is
  * preloaded as the page's LCP element; the others load when selected.
  */
 export function ProductGallery({
@@ -35,17 +35,20 @@ export function ProductGallery({
       {images.length > 1 ? (
         <ul
           aria-label={`${productName} images`}
-          className="m-0 flex flex-none list-none flex-row gap-[10px] p-0 md:flex-col"
+          className="-m-1 flex flex-none [scrollbar-width:none] list-none flex-row gap-[10px] overflow-x-auto p-1 md:m-0 md:flex-col md:overflow-visible md:p-0"
         >
           {images.map((img, i) => (
-            <li key={img.src}>
+            <li
+              key={img.src}
+              className="max-w-[72px] min-w-[56px] flex-1 md:max-w-none md:flex-none"
+            >
               <button
                 type="button"
                 onClick={() => setIndex(i)}
                 aria-pressed={i === index}
                 aria-label={`Show image ${i + 1} of ${images.length}: ${img.alt}`}
                 className={cn(
-                  "relative block size-[72px] cursor-pointer overflow-hidden rounded-[14px] border-2 p-1 md:size-[88px]",
+                  "relative block aspect-square w-full cursor-pointer overflow-hidden rounded-[14px] border-2 p-1 md:size-[88px]",
                   i === index ? "border-forest-600" : "border-[#e3d8bf] hover:border-[#cdbf9f]",
                 )}
                 style={{ background: img.background ?? "#ffffff" }}
