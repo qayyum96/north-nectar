@@ -44,7 +44,7 @@ You are improving the customer-facing storefront `apps/web` (Next.js App Router,
    - WCAG AA contrast. `docs/audit-phase-6.md` lists deliberate contrast fixes; don't undo them.
 10. **Health claims:** add no medical or benefit claims. Keep the "food, not medicine" notes.
 11. **Do not remove the hidden `company` fields** in `features/newsletter/newsletter-form.tsx` and `features/contact/contact-form.tsx`. They are **honeypot spam traps** (`tabIndex={-1}`), not visible fields.
-12. Contact data comes from `siteConfig.contact` (WhatsApp `0316 4354407`). **Social links:** use `siteConfig.social`. They are empty until the owner supplies real URLs, so never invent handles.
+12. Contact data comes from `siteConfig.contact` (WhatsApp `0316 4354407`). **Social links:** use `siteConfig.social` (Instagram and Facebook are set; TikTok and WhatsApp entries are empty). Never invent handles.
 13. **Commands:** `pnpm dev`, `pnpm check` (format, lint, typecheck), `pnpm build`. Use the local env with `NEXT_PUBLIC_SITE_ENV` not set to `production`.
 
 ---
@@ -113,6 +113,8 @@ Common lesson: proof, clear delivery terms and one clear price, shown before the
 ## 2. Phases
 
 ### Phase 1: Price and label correctness (small, do first)
+
+> **Before starting:** if `pnpm check` reformats files in `docs/`, commit that separately as "chore: format docs" before the Phase 1 changes.
 
 1. **One price-display helper** used by cards, the product page, the cart and the size picker (extend `features/products/price.tsx` or `packages/data/src/product-utils.ts`; do not duplicate it).
    - Cards: decide one rule and apply it everywhere. Recommended: show the pre-selected size's price **with its size** (e.g. "Rs 3,375 · 450g"), or "From Rs X" when nothing is selected. Never show two prices that look like alternatives.
@@ -195,7 +197,7 @@ The checkout was tested in the browser on 9 Dec 2026. It is a single-page guest 
 1. **Cart drawer:** keep the free-delivery progress bar (it exists); add an "Order on WhatsApp" link that pre-fills the cart (number from `siteConfig.contact`).
 2. **Checkout:** **do not change validation or order logic in a UI phase.** Making email optional needs a server and database review (`features/checkout/schema.ts`, `create_order`) and is a separate, owner-approved task. UI only: clearer delivery fee before "Place order"; explain when bank and wallet payments happen.
 3. **Confirmation:** update the copy at `content/checkout.ts:144` (`TODO(email)`) **only after the owner confirms** order emails are switched on.
-4. **Footer:** columns become accordions on mobile; social icons render only from `siteConfig.social`.
+4. **Footer:** columns become accordions on mobile; social icons render from `siteConfig.social` (Instagram and Facebook now set).
 5. **Floating WhatsApp button:** optional. It must not cover the sticky add-to-cart bar or the mobile tab bar.
 6. **Empty states:** cart, search with no results, 404 (`not-found-content.tsx` exists; extend it).
 7. **Polish:** consistent spacing, button styles, radius, focus styles and `prefers-reduced-motion`.
@@ -216,6 +218,6 @@ The checkout was tested in the browser on 9 Dec 2026. It is a single-page guest 
 - Data fixes from `docs/phase-0/issues-register.md` (manual "Save 26%" badge, "950" label, "Best value" tags, origins, SKUs, alt text in the image settings).
 - Real reviews (they come from delivered orders) or order photos for the fallback strip.
 - Lab reports, before any "Lab tested" badge.
-- Social profile URLs.
+- Social profile URLs: Instagram and Facebook done (9 Dec 2026); TikTok if wanted.
 - Wordmark decision: "North Nectar" or "NorthNectar".
 - Whether to align the design tokens to the brand-guide palette.
