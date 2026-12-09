@@ -15,8 +15,8 @@ export interface SocialLink {
  * to Organization.sameAs, only when `href` is set.
  */
 const social: SocialLink[] = [
-  { id: "instagram", label: "Instagram", href: "" },
-  { id: "facebook", label: "Facebook", href: "" },
+  { id: "instagram", label: "Instagram", href: "https://www.instagram.com/northnectar.pk/" },
+  { id: "facebook", label: "Facebook", href: "https://www.facebook.com/NorthNectarPK" },
   { id: "tiktok", label: "TikTok", href: "" },
   { id: "whatsapp", label: "WhatsApp", href: "" },
 ];
