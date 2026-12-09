@@ -33,6 +33,8 @@ export interface PickSize {
  */
 export interface Line {
   key: string;
+  /** The saved item, when editing. */
+  id?: string;
   kind: "catalogue" | "custom";
   variantId: string;
   name: string;
@@ -166,12 +168,14 @@ export function PurchaseForm({
           l.kind === "catalogue"
             ? {
                 kind: "catalogue" as const,
+                id: l.id,
                 variantId: l.variantId,
                 quantity: qtyOf(l),
                 unitCost: num(l.unitCost),
               }
             : {
                 kind: "custom" as const,
+                id: l.id,
                 name: l.name,
                 size: l.size,
                 unit: l.unit,

@@ -21,7 +21,7 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
   const held = new Map<string, number>();
   if (s.stock_applied)
     for (const l of s.lines)
-      if (l.item_type === "catalogue" && l.variant_id)
+      if (l.item_type === "catalogue" && l.variant_id && !l.archived_at)
         held.set(l.variant_id, (held.get(l.variant_id) ?? 0) + l.quantity);
 
   const values: SaleFormValues = {
@@ -32,16 +32,20 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
     city: s.city ?? "",
     reference: s.reference ?? "",
     // A size deleted from the catalogue since leaves a catalogue line without one: kept as custom.
-    lines: s.lines.map((l) => ({
-      kind: l.item_type === "catalogue" && l.variant_id ? "catalogue" : "custom",
-      variantId: l.item_type === "catalogue" ? (l.variant_id ?? "") : "",
-      name: l.item_type === "catalogue" && l.variant_id ? "" : l.description,
-      size: l.item_type === "catalogue" ? "" : (l.size ?? ""),
-      unit: l.unit ?? "piece",
-      quantity: String(l.quantity),
-      unitPrice: String(l.unit_price),
-      unitCost: l.item_type === "custom" && l.unit_cost !== null ? String(l.unit_cost) : "",
-    })),
+    // Archived items stay as they are and aren't in the form.
+    lines: s.lines
+      .filter((l) => !l.archived_at)
+      .map((l) => ({
+        id: l.id,
+        kind: l.item_type === "catalogue" && l.variant_id ? "catalogue" : "custom",
+        variantId: l.item_type === "catalogue" ? (l.variant_id ?? "") : "",
+        name: l.item_type === "catalogue" && l.variant_id ? "" : l.description,
+        size: l.item_type === "catalogue" ? "" : (l.size ?? ""),
+        unit: l.unit ?? "piece",
+        quantity: String(l.quantity),
+        unitPrice: String(l.unit_price),
+        unitCost: l.item_type === "custom" && l.unit_cost !== null ? String(l.unit_cost) : "",
+      })),
     discount: text(s.discount),
     delivery: text(s.delivery_fee),
     payment: s.payment_status === "partly_paid" ? "partly" : s.payment_status,

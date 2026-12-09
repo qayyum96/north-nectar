@@ -30,6 +30,8 @@ export interface SaleSize {
 /** A catalogue line (a size: takes units off stock) or a custom line (anything else). */
 export interface Line {
   key: string;
+  /** The saved item, when editing. */
+  id?: string;
   kind: "catalogue" | "custom";
   variantId: string;
   name: string;
@@ -152,12 +154,14 @@ export function SaleForm({
           l.kind === "catalogue"
             ? {
                 kind: "catalogue" as const,
+                id: l.id,
                 variantId: l.variantId,
                 quantity: qtyOf(l),
                 unitPrice: num(l.unitPrice),
               }
             : {
                 kind: "custom" as const,
+                id: l.id,
                 name: l.name,
                 size: l.size,
                 unit: l.unit,

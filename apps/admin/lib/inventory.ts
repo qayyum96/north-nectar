@@ -203,6 +203,10 @@ export interface PurchaseLine {
   unit_cost: number;
   line_total: number;
   sort_order: number;
+  /** Part of the purchase's paid money that is for this item. */
+  amount_paid: number;
+  /** Archived: shown on the purchase only, left out of its total, stock and every report. */
+  archived_at: string | null;
 }
 
 export interface PurchaseRow {
@@ -275,7 +279,7 @@ export async function loadPurchases(): Promise<PurchaseRow[]> {
   ).catch(() => [] as PurchaseRow[]);
   return data.map((p) => ({
     ...p,
-    lines: [...p.lines].sort((a, b) => a.sort_order - b.sort_order),
+    lines: p.lines.filter((l) => !l.archived_at).sort((a, b) => a.sort_order - b.sort_order),
   }));
 }
 

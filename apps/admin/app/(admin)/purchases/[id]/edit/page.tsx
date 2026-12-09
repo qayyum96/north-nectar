@@ -18,19 +18,23 @@ export default async function EditPurchasePage({ params }: { params: Promise<{ i
     date: p.purchase_date,
     reference: p.reference ?? "",
     // A size deleted from the catalogue since leaves a catalogue line without one: kept as custom.
-    lines: p.lines.map((l) => {
-      const catalogue = l.item_type === "catalogue" && !!l.variant_id;
-      return {
-        kind: catalogue ? "catalogue" : "custom",
-        variantId: catalogue ? l.variant_id! : "",
-        name: catalogue ? "" : l.description,
-        size: catalogue ? "" : (l.size ?? ""),
-        unit: l.unit ?? "piece",
-        inventory: catalogue ? true : l.add_to_inventory,
-        quantity: String(l.quantity),
-        unitCost: String(l.unit_cost),
-      };
-    }),
+    // Archived items stay as they are and aren't in the form.
+    lines: p.lines
+      .filter((l) => !l.archived_at)
+      .map((l) => {
+        const catalogue = l.item_type === "catalogue" && !!l.variant_id;
+        return {
+          id: l.id,
+          kind: catalogue ? "catalogue" : "custom",
+          variantId: catalogue ? l.variant_id! : "",
+          name: catalogue ? "" : l.description,
+          size: catalogue ? "" : (l.size ?? ""),
+          unit: l.unit ?? "piece",
+          inventory: catalogue ? true : l.add_to_inventory,
+          quantity: String(l.quantity),
+          unitCost: String(l.unit_cost),
+        };
+      }),
     payment:
       p.payment_status === "partly_paid"
         ? "partly"
@@ -48,7 +52,7 @@ export default async function EditPurchasePage({ params }: { params: Promise<{ i
       : null,
   };
   const held = p.lines
-    .filter((l) => l.item_type === "catalogue" && l.variant_id)
+    .filter((l) => l.item_type === "catalogue" && l.variant_id && !l.archived_at)
     .reduce((n, l) => n + l.quantity, 0);
 
   return (

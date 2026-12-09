@@ -86,7 +86,7 @@ export async function loadReports(range: DashboardRange, now = new Date()) {
 
   // Every page of rows: Supabase returns at most 1,000 per request.
   const until = new Date(Math.max(range.end.getTime(), end.getTime()));
-  const [webOrders, otherSales, purchases, allPurchases, stock] = await Promise.all([
+  const [webOrders, otherSales, purchaseRows, allPurchases, stock] = await Promise.all([
     fetchAll<Omit<OrderRow, "channel"> & { source: string }>((a, b) =>
       supabase
         .from("orders")
@@ -106,7 +106,7 @@ export async function loadReports(range: DashboardRange, now = new Date()) {
       supabase
         .from("purchases")
         .select(
-          "total, amount_paid, delivery_cost, purchase_date, supplier_id, supplier:suppliers(name), lines:purchase_lines(variant_id, item_type, add_to_inventory, quantity, line_total)",
+          "total, amount_paid, delivery_cost, purchase_date, supplier_id, supplier:suppliers(name), lines:purchase_lines(variant_id, item_type, add_to_inventory, quantity, line_total, archived_at)",
         )
         .gte("purchase_date", dayKey(from))
         .order("id")
@@ -124,6 +124,11 @@ export async function loadReports(range: DashboardRange, now = new Date()) {
     })),
     ...otherSales.map(saleAsOrder),
   ].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  // Archived purchase items don't count anywhere.
+  const purchases = purchaseRows.map((p) => ({
+    ...p,
+    lines: p.lines.filter((l) => !(l as { archived_at?: string | null }).archived_at),
+  }));
   const owing = allPurchases.filter((p) => p.amount_paid < p.total);
   const sizeName = new Map(stock.map((s) => [s.id, `${s.product} · ${s.label}`]));
   const shortName = new Map(stock.map((s) => [s.id, `${s.productShort} ${s.label}`]));

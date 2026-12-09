@@ -2,12 +2,11 @@
 
 import { cn } from "@northnectar/ui";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { RowMenu } from "@/components/menus";
 import { StatusBadge, tableStyles } from "@/components/ui";
 import { CustomPill } from "../purchases/purchases-table";
-import { DeleteSaleDialog, SalePaymentDialog, VoidSaleDialog, type SaleRef } from "./sale-dialogs";
+import { SalePaymentDialog, VoidSaleDialog, type SaleRef } from "./sale-dialogs";
 
 export interface SaleRowView {
   id: string;
@@ -37,8 +36,7 @@ const PAY_BADGE = {
 } as const;
 
 export function SalesTable({ rows, canManage }: { rows: SaleRowView[]; canManage: boolean }) {
-  const [open, setOpen] = useState<{ kind: "pay" | "void" | "delete"; sale: SaleRef } | null>(null);
-  const router = useRouter();
+  const [open, setOpen] = useState<{ kind: "pay" | "void"; sale: SaleRef } | null>(null);
   return (
     <>
       <div className="border-admin-line hidden overflow-x-auto border-t md:block">
@@ -142,15 +140,6 @@ export function SalesTable({ rows, canManage }: { rows: SaleRowView[]; canManage
                             },
                           ]
                         : []),
-                      ...(canManage
-                        ? [
-                            {
-                              label: "Delete",
-                              danger: true,
-                              onSelect: () => setOpen({ kind: "delete", sale: ref }),
-                            },
-                          ]
-                        : []),
                     ]}
                   />
                 </span>
@@ -187,16 +176,6 @@ export function SalesTable({ rows, canManage }: { rows: SaleRowView[]; canManage
       ) : null}
       {open?.kind === "void" ? (
         <VoidSaleDialog sale={open.sale} onClose={() => setOpen(null)} />
-      ) : null}
-      {open?.kind === "delete" ? (
-        <DeleteSaleDialog
-          sale={open.sale}
-          onClose={() => setOpen(null)}
-          onDeleted={() => {
-            setOpen(null);
-            router.refresh();
-          }}
-        />
       ) : null}
     </>
   );
