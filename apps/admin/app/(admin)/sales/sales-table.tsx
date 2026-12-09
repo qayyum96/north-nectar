@@ -2,11 +2,12 @@
 
 import { cn } from "@northnectar/ui";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { RowMenu } from "@/components/menus";
 import { StatusBadge, tableStyles } from "@/components/ui";
 import { CustomPill } from "../purchases/purchases-table";
-import { SalePaymentDialog, VoidSaleDialog, type SaleRef } from "./sale-dialogs";
+import { DeleteSaleDialog, SalePaymentDialog, VoidSaleDialog, type SaleRef } from "./sale-dialogs";
 
 export interface SaleRowView {
   id: string;
@@ -21,6 +22,7 @@ export interface SaleRowView {
   pay: "paid" | "partly_paid" | "unpaid";
   due: number;
   void: boolean;
+  stockApplied: boolean;
 }
 
 const GRID = {
@@ -35,7 +37,8 @@ const PAY_BADGE = {
 } as const;
 
 export function SalesTable({ rows, canManage }: { rows: SaleRowView[]; canManage: boolean }) {
-  const [open, setOpen] = useState<{ kind: "pay" | "void"; sale: SaleRef } | null>(null);
+  const [open, setOpen] = useState<{ kind: "pay" | "void" | "delete"; sale: SaleRef } | null>(null);
+  const router = useRouter();
   return (
     <>
       <div className="border-admin-line hidden overflow-x-auto border-t md:block">
@@ -53,7 +56,13 @@ export function SalesTable({ rows, canManage }: { rows: SaleRowView[]; canManage
             <span role="columnheader" aria-label="Actions" />
           </div>
           {rows.map((s) => {
-            const ref = { id: s.id, number: s.number, due: s.due };
+            const ref = {
+              id: s.id,
+              number: s.number,
+              due: s.due,
+              void: s.void,
+              stockApplied: s.stockApplied,
+            };
             return (
               <div
                 key={s.id}
@@ -113,6 +122,9 @@ export function SalesTable({ rows, canManage }: { rows: SaleRowView[]; canManage
                     label={`More actions for ${s.number}`}
                     actions={[
                       { label: "View", href: `/sales/${s.id}` },
+                      ...(canManage && !s.void
+                        ? [{ label: "Edit", href: `/sales/${s.id}/edit` }]
+                        : []),
                       ...(canManage && !s.void && s.due > 0
                         ? [
                             {
@@ -127,6 +139,15 @@ export function SalesTable({ rows, canManage }: { rows: SaleRowView[]; canManage
                               label: "Void",
                               danger: true,
                               onSelect: () => setOpen({ kind: "void", sale: ref }),
+                            },
+                          ]
+                        : []),
+                      ...(canManage
+                        ? [
+                            {
+                              label: "Delete",
+                              danger: true,
+                              onSelect: () => setOpen({ kind: "delete", sale: ref }),
                             },
                           ]
                         : []),
@@ -166,6 +187,16 @@ export function SalesTable({ rows, canManage }: { rows: SaleRowView[]; canManage
       ) : null}
       {open?.kind === "void" ? (
         <VoidSaleDialog sale={open.sale} onClose={() => setOpen(null)} />
+      ) : null}
+      {open?.kind === "delete" ? (
+        <DeleteSaleDialog
+          sale={open.sale}
+          onClose={() => setOpen(null)}
+          onDeleted={() => {
+            setOpen(null);
+            router.refresh();
+          }}
+        />
       ) : null}
     </>
   );

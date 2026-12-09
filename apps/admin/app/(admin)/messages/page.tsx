@@ -10,7 +10,7 @@ import { dateTimeLabel, firstName, formatPhone, formatPkr, whatsappNumber } from
 import { label } from "@/lib/orders";
 import { createClient } from "@/lib/supabase/server";
 import { shortWhen } from "@/lib/time";
-import { MarkUnreadButton, ReplyBox, ResolveButton } from "./message-client";
+import { DeleteMessageButton, MarkUnreadButton, ReplyBox, ResolveButton } from "./message-client";
 
 export const metadata: Metadata = { title: "Messages" };
 
@@ -41,7 +41,8 @@ export default async function MessagesPage({
 }: {
   searchParams: Promise<{ tab?: string; id?: string }>;
 }) {
-  await requireStaff();
+  const staff = await requireStaff();
+  const canDelete = staff.role === "owner" || staff.role === "manager";
   const sp = await searchParams;
   const tab = TABS.some((t) => t.key === sp.tab) ? (sp.tab as (typeof TABS)[number]["key"]) : "all";
   const supabase = await createClient();
@@ -237,6 +238,7 @@ export default async function MessagesPage({
                   <span className="flex shrink-0 flex-wrap items-center gap-2">
                     <StatusBadge status={current.status} />
                     <ResolveButton id={current.id} resolved={current.status === "resolved"} />
+                    {canDelete ? <DeleteMessageButton id={current.id} from={current.name} /> : null}
                   </span>
                 </div>
                 <div className="flex flex-col gap-[14px] p-5">

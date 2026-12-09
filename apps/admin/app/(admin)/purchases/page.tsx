@@ -51,6 +51,9 @@ export default async function PurchasesPage({
       state: paymentState(p),
       due: p.total - p.amount_paid,
       hasBill: !!p.bill_path,
+      units: p.lines
+        .filter((l) => l.item_type === "catalogue" && l.variant_id)
+        .reduce((s, l) => s + l.quantity, 0),
     };
   });
   const filterQuery = new URLSearchParams(

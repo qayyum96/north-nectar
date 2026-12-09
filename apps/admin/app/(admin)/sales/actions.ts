@@ -8,6 +8,8 @@ import { revalidateStorefront } from "@/lib/revalidate";
 import { SALE_CHANNELS } from "@/lib/sale-channels";
 import { createClient } from "@/lib/supabase/server";
 
+const uuid = /^[0-9a-f-]{36}$/i;
+
 const unitPrice = z.number().int().min(0, "Add the price").max(100_000_000);
 const line = z.discriminatedUnion("kind", [
   // A size from the catalogue: its units come off stock.
@@ -64,8 +66,11 @@ async function after(id?: string) {
   await revalidateStorefront();
 }
 
-export async function recordSale(input: SaleInput): Promise<SaleResult> {
-  await requireStaff();
+type Checked =
+  { ok: true; p: Record<string, unknown>; units: number } | Extract<SaleResult, { ok: false }>;
+
+/** The form's values checked and turned into what admin_record_sale and admin_update_sale take. */
+function check(input: SaleInput): Checked {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     const fields: Record<string, string> = {};
@@ -91,8 +96,10 @@ export async function recordSale(input: SaleInput): Promise<SaleResult> {
       fields: { amountPaid: "Between 0 and the total" },
     };
   }
-  const supabase = await createClient();
-  const { data, error } = await supabase.rpc("admin_record_sale", {
+  const units = v.lines.filter((l) => l.kind === "catalogue").reduce((s, l) => s + l.quantity, 0);
+  return {
+    ok: true,
+    units,
     p: {
       sale_date: v.date,
       channel: v.channel,
@@ -125,22 +132,42 @@ export async function recordSale(input: SaleInput): Promise<SaleResult> {
             },
       ),
     },
-  });
-  if (error) {
-    const stock = /NOT_ENOUGH_STOCK:([^:]+):(\d+)/.exec(error.message);
-    if (stock) {
-      return {
-        ok: false,
-        error: `Not enough stock of ${stock[1]}: only ${stock[2]} available. Record a purchase or adjust stock first.`,
-      };
-    }
-    if (error.message.includes("NOT_ALLOWED"))
-      return { ok: false, error: "You don't have permission to record sales." };
-    return { ok: false, error: "The sale couldn't be saved. Please try again." };
+  };
+}
+
+function saleError(message: string, action: "record" | "edit"): Extract<SaleResult, { ok: false }> {
+  const stock = /NOT_ENOUGH_STOCK:([^:]+):(\d+)/.exec(message);
+  if (stock) {
+    return {
+      ok: false,
+      error: `Not enough stock of ${stock[1]}: only ${stock[2]} available. Record a purchase or adjust stock first.`,
+    };
   }
+  if (message.includes("NOT_ALLOWED"))
+    return {
+      ok: false,
+      error:
+        action === "record"
+          ? "You don't have permission to record sales."
+          : "Only owners and managers can edit sales.",
+    };
+  if (message.includes("SALE_VOID"))
+    return { ok: false, error: "This sale was voided, so it can't be edited." };
+  if (message.includes("SALE_NOT_FOUND"))
+    return { ok: false, error: "This sale no longer exists. It may have been deleted." };
+  return { ok: false, error: "The sale couldn't be saved. Please try again." };
+}
+
+export async function recordSale(input: SaleInput): Promise<SaleResult> {
+  await requireStaff();
+  const c = check(input);
+  if (!c.ok) return c;
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("admin_record_sale", { p: c.p });
+  if (error) return saleError(error.message, "record");
   const row = (data as { sale_id: string; sale_number: string }[])[0]!;
   await after();
-  const units = v.lines.filter((l) => l.kind === "catalogue").reduce((s, l) => s + l.quantity, 0);
+  const units = c.units;
   return {
     ok: true,
     id: row.sale_id,
@@ -155,8 +182,6 @@ export async function recordSale(input: SaleInput): Promise<SaleResult> {
       .join(" · "),
   };
 }
-
-const uuid = /^[0-9a-f-]{36}$/i;
 
 export async function recordSalePayment(saleId: string, amount: number, paidBy: string) {
   await requireStaff(["owner", "manager"]);
@@ -194,4 +219,37 @@ export async function voidSale(saleId: string, reason: string) {
   }
   await after(saleId);
   return { ok: true as const, message: "Sale voided" };
+}
+
+/**
+ * Saves changes to a sale. Only the difference in units moves stock (e.g. 2 more of a size come
+ * off, a removed line goes back). Owners and managers only.
+ */
+export async function updateSale(saleId: string, input: SaleInput): Promise<SaleResult> {
+  await requireStaff(["owner", "manager"]);
+  if (!uuid.test(saleId)) return { ok: false, error: "Sale not found." };
+  const c = check(input);
+  if (!c.ok) return c;
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("admin_update_sale", { p_sale: saleId, p: c.p });
+  if (error) return saleError(error.message, "edit");
+  await after(saleId);
+  return { ok: true, id: saleId, number: String(data), message: `Sale ${String(data)} saved` };
+}
+
+/** Deletes a sale for good. Units it took off stock go back (a voided sale's already did). */
+export async function deleteSale(saleId: string) {
+  await requireStaff(["owner", "manager"]);
+  if (!uuid.test(saleId)) return { ok: false as const, error: "Sale not found." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("admin_delete_sale", { p_sale: saleId });
+  if (error) {
+    if (error.message.includes("NOT_ALLOWED"))
+      return { ok: false as const, error: "Only owners and managers can delete sales." };
+    if (error.message.includes("SALE_NOT_FOUND"))
+      return { ok: false as const, error: "This sale was already deleted." };
+    return { ok: false as const, error: "The sale couldn't be deleted. Please try again." };
+  }
+  await after();
+  return { ok: true as const, message: "Sale deleted" };
 }

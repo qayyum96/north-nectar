@@ -8,6 +8,7 @@ import { dateLabel, formatPkr, plural } from "@/lib/format";
 import { loadPurchase, paymentState } from "@/lib/inventory";
 import { LINE_KIND_LABEL, lineKind, quantityLabel } from "@/lib/purchase-items";
 import { CustomPill } from "../purchases-table";
+import { PurchaseActions } from "../delete-purchase";
 import { RecordPaymentButton } from "./record-payment-button";
 
 export const metadata: Metadata = { title: "Purchase" };
@@ -43,6 +44,9 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
         subtitle={`${dateLabel(p.purchase_date)}${p.supplier ? ` · ${p.supplier.name}` : ""}${p.reference ? ` · bill ${p.reference}` : ""}`}
         actions={
           <>
+            <PurchaseActions
+              purchase={{ id: p.id, number: p.number, units, hasBill: !!p.bill_path }}
+            />
             {p.bill_path ? (
               <a
                 href={`/purchases/${p.id}/bill`}

@@ -95,3 +95,28 @@ export async function saveCustomer(input: CustomerInput): Promise<CustomerResult
   revalidatePath("/customers");
   return { ok: true, id: data.id, message: `${v.name} added` };
 }
+
+/** Deletes a customer who has no orders (duplicates, tests). Owners and managers only. */
+export async function deleteCustomer(customerId: string) {
+  await requireStaff(["owner", "manager"]);
+  if (!/^[0-9a-f-]{36}$/i.test(customerId))
+    return { ok: false as const, error: "Customer not found." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("admin_delete_customer", { p_customer: customerId });
+  if (error) {
+    const orders = /CUSTOMER_HAS_ORDERS:(\d+)/.exec(error.message);
+    if (orders)
+      return {
+        ok: false as const,
+        error: `This customer has ${orders[1]} ${orders[1] === "1" ? "order" : "orders"}, so it can't be deleted. Delete the orders first if they were tests.`,
+      };
+    if (error.message.includes("NOT_ALLOWED"))
+      return { ok: false as const, error: "Only owners and managers can delete customers." };
+    if (error.message.includes("CUSTOMER_NOT_FOUND"))
+      return { ok: false as const, error: "This customer was already deleted." };
+    return { ok: false as const, error: "The customer couldn't be deleted. Please try again." };
+  }
+  revalidatePath("/customers");
+  revalidatePath("/", "layout");
+  return { ok: true as const, message: "Customer deleted" };
+}

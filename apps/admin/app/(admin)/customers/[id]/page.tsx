@@ -20,14 +20,23 @@ import { dateLabel, formatPhone, formatPkr, plural, whatsappLink } from "@/lib/f
 import { addressLines, linesSummary } from "@/lib/orders";
 import { noSept } from "@/lib/time";
 import { EditCustomerButton } from "../customer-dialog";
+import { DeleteCustomerButton } from "../delete-customer";
 
 export const metadata: Metadata = { title: "Customer" };
 
 const GRID = { gridTemplateColumns: "90px 110px minmax(0,1.8fr) 110px 90px" };
 
-export default async function CustomerPage({ params }: { params: Promise<{ id: string }> }) {
-  await requireStaff();
+export default async function CustomerPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ edit?: string }>;
+}) {
+  const staff = await requireStaff();
   const { id } = await params;
+  const startEditing = (await searchParams).edit === "1";
+  const canManage = staff.role === "owner" || staff.role === "manager";
   const data = await loadCustomer(id);
   if (!data) notFound();
   const { customer: c, orders, storeAverage } = data;
@@ -56,6 +65,9 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
         subtitle={[c.city, `customer since ${dateLabel(c.created_at)}`].filter(Boolean).join(" · ")}
         actions={
           <>
+            {canManage && !c.last_order_at ? (
+              <DeleteCustomerButton customer={{ id: c.id, name: c.name }} />
+            ) : null}
             {wa ? (
               <a
                 href={wa}
@@ -178,6 +190,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
                 title="Contact"
                 action={
                   <EditCustomerButton
+                    startOpen={startEditing}
                     id={c.id}
                     initial={{
                       name: c.name,

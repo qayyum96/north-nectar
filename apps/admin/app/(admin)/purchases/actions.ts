@@ -67,8 +67,12 @@ async function after() {
   await revalidateStorefront();
 }
 
-export async function recordPurchase(input: PurchaseInput): Promise<PurchaseResult> {
-  await requireStaff(["owner", "manager"]);
+type Checked =
+  | { ok: true; p: Record<string, unknown>; units: number; custom: number; bill: string | null }
+  | Extract<PurchaseResult, { ok: false }>;
+
+/** The form's values checked and turned into what admin_record_purchase and admin_update_purchase take. */
+function check(input: PurchaseInput): Checked {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     const fields: Record<string, string> = {};
@@ -87,8 +91,11 @@ export async function recordPurchase(input: PurchaseInput): Promise<PurchaseResu
       fields: { amountPaid: "Between 0 and the total" },
     };
   }
-  const supabase = await createClient();
-  const { data, error } = await supabase.rpc("admin_record_purchase", {
+  return {
+    ok: true,
+    units: v.lines.filter((l) => l.kind === "catalogue").reduce((s, l) => s + l.quantity, 0),
+    custom: v.lines.filter((l) => l.kind === "custom").length,
+    bill: v.bill?.path ?? null,
     p: {
       supplier_id: v.supplierId,
       purchase_date: v.date,
@@ -120,7 +127,23 @@ export async function recordPurchase(input: PurchaseInput): Promise<PurchaseResu
             },
       ),
     },
-  });
+  };
+}
+
+/** "Not enough stock of NN-SBB-250: only 3 units can come off" for STOCK_ALREADY_USED. */
+function usedStock(message: string, what: string): string | null {
+  const m = /STOCK_ALREADY_USED:([^:]+):(\d+)/.exec(message);
+  if (!m) return null;
+  const n = Number(m[2]);
+  return `${what}: some units of ${m[1]} were already sold or are held by open orders. Only ${n} ${n === 1 ? "unit" : "units"} can come off stock now.`;
+}
+
+export async function recordPurchase(input: PurchaseInput): Promise<PurchaseResult> {
+  await requireStaff(["owner", "manager"]);
+  const c = check(input);
+  if (!c.ok) return c;
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("admin_record_purchase", { p: c.p });
   if (error) {
     if (error.message.includes("NOT_ALLOWED"))
       return { ok: false, error: "Only owners and managers can record purchases." };
@@ -128,8 +151,7 @@ export async function recordPurchase(input: PurchaseInput): Promise<PurchaseResu
   }
   const row = (data as { purchase_id: string; purchase_number: string }[])[0]!;
   await after();
-  const units = v.lines.filter((l) => l.kind === "catalogue").reduce((s, l) => s + l.quantity, 0);
-  const custom = v.lines.filter((l) => l.kind === "custom").length;
+  const { units, custom } = c;
   return {
     ok: true,
     id: row.purchase_id,
@@ -166,4 +188,77 @@ export async function recordPayment(purchaseId: string, amount: number, paidBy: 
   revalidatePath(`/purchases/${purchaseId}`);
   revalidatePath("/suppliers");
   return { ok: true as const, message: "Payment recorded" };
+}
+
+const uuid = /^[0-9a-f-]{36}$/i;
+
+/** Removes a bill file nobody uses any more. Failures only leave an unused file behind. */
+async function removeBill(supabase: Awaited<ReturnType<typeof createClient>>, path: string) {
+  const { error } = await supabase.storage.from("bills").remove([path]);
+  if (error) console.warn("[admin] bill file not removed:", error.message);
+}
+
+/**
+ * Saves changes to a purchase. Only the difference in units moves stock, and it is refused when
+ * units it added were already sold. Owners and managers only.
+ */
+export async function updatePurchase(
+  purchaseId: string,
+  input: PurchaseInput,
+): Promise<PurchaseResult> {
+  await requireStaff(["owner", "manager"]);
+  if (!uuid.test(purchaseId)) return { ok: false, error: "Purchase not found." };
+  const c = check(input);
+  if (!c.ok) return c;
+  const supabase = await createClient();
+  const { data: before } = await supabase
+    .from("purchases")
+    .select("bill_path")
+    .eq("id", purchaseId)
+    .maybeSingle<{ bill_path: string | null }>();
+  const { data, error } = await supabase.rpc("admin_update_purchase", {
+    p_purchase: purchaseId,
+    p: c.p,
+  });
+  if (error) {
+    const used = usedStock(error.message, "This change can't be saved");
+    if (used) return { ok: false, error: used };
+    if (error.message.includes("NOT_ALLOWED"))
+      return { ok: false, error: "Only owners and managers can edit purchases." };
+    if (error.message.includes("PURCHASE_NOT_FOUND"))
+      return { ok: false, error: "This purchase no longer exists. It may have been deleted." };
+    return { ok: false, error: "The purchase couldn't be saved. Please try again." };
+  }
+  if (before?.bill_path && before.bill_path !== c.bill)
+    await removeBill(supabase, before.bill_path);
+  revalidatePath(`/purchases/${purchaseId}`);
+  await after();
+  return {
+    ok: true,
+    id: purchaseId,
+    number: String(data),
+    message: `Purchase ${String(data)} saved`,
+  };
+}
+
+/** Deletes a purchase for good: its units come off stock again, and its bill file is removed. */
+export async function deletePurchase(purchaseId: string) {
+  await requireStaff(["owner", "manager"]);
+  if (!uuid.test(purchaseId)) return { ok: false as const, error: "Purchase not found." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("admin_delete_purchase", {
+    p_purchase: purchaseId,
+  });
+  if (error) {
+    const used = usedStock(error.message, "This purchase can't be deleted");
+    if (used) return { ok: false as const, error: used };
+    if (error.message.includes("NOT_ALLOWED"))
+      return { ok: false as const, error: "Only owners and managers can delete purchases." };
+    if (error.message.includes("PURCHASE_NOT_FOUND"))
+      return { ok: false as const, error: "This purchase was already deleted." };
+    return { ok: false as const, error: "The purchase couldn't be deleted. Please try again." };
+  }
+  if (typeof data === "string" && data) await removeBill(supabase, data);
+  await after();
+  return { ok: true as const, message: "Purchase deleted" };
 }

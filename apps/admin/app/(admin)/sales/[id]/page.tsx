@@ -54,12 +54,16 @@ export default async function SalePage({ params }: { params: Promise<{ id: strin
           .filter(Boolean)
           .join(" · ")}
         actions={
-          isVoid ? null : (
-            <SaleActions
-              sale={{ id: s.id, number: s.number, due: s.outstanding }}
-              canManage={canManage}
-            />
-          )
+          <SaleActions
+            sale={{
+              id: s.id,
+              number: s.number,
+              due: s.outstanding,
+              void: isVoid,
+              stockApplied: s.stock_applied,
+            }}
+            canManage={canManage}
+          />
         }
       />
       <PageBody>

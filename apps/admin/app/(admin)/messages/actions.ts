@@ -39,3 +39,21 @@ export async function reopenMessage(messageId: string) {
 export async function markUnread(messageId: string) {
   return update(messageId, { read_at: null }, "Marked as unread");
 }
+
+/** Deletes a message for good (spam, tests). Owners and managers only. */
+export async function deleteMessage(messageId: string): Promise<Result> {
+  await requireStaff(["owner", "manager"]);
+  if (!id.safeParse(messageId).success)
+    return { ok: false, error: "That message no longer exists." };
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("contact_messages")
+    .delete()
+    .eq("id", messageId)
+    .select("id");
+  if (error) return { ok: false, error: "Something went wrong. Please try again." };
+  if (!data?.length) return { ok: false, error: "That message was already deleted." };
+  revalidatePath("/messages");
+  revalidatePath("/", "layout");
+  return { ok: true, message: "Message deleted" };
+}

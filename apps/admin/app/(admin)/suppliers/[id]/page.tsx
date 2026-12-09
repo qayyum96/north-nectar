@@ -13,6 +13,7 @@ import {
   extraButtonStyles,
 } from "@/components/ui";
 import { requireStaff } from "@/lib/auth";
+import { DeleteSupplierButton } from "../delete-supplier";
 import { dateLabel, formatPhone, formatPkr, monthLabel, plural, whatsappLink } from "@/lib/format";
 import { type SupplierSummary, loadPurchases, purchaseItems } from "@/lib/inventory";
 import { createClient } from "@/lib/supabase/server";
@@ -22,9 +23,16 @@ export const metadata: Metadata = { title: "Supplier" };
 
 const GRID = { gridTemplateColumns: "90px 110px minmax(0,1.6fr) 110px 110px" };
 
-export default async function SupplierPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function SupplierPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ edit?: string }>;
+}) {
   await requireStaff(["owner", "manager"]);
   const { id } = await params;
+  const startEditing = (await searchParams).edit === "1";
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const supabase = await createClient();
   const [{ data }, purchases] = await Promise.all([
@@ -68,7 +76,11 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
         subtitle={[s.supplies, s.city].filter(Boolean).join(" · ") || "Supplier"}
         actions={
           <>
+            {s.purchases_count === 0 ? (
+              <DeleteSupplierButton supplier={{ id: s.id, name: s.name }} />
+            ) : null}
             <EditSupplierButton
+              startOpen={startEditing}
               id={s.id}
               initial={{
                 name: s.name,

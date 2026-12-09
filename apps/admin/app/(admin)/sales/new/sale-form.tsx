@@ -17,7 +17,7 @@ import {
 } from "@/components/ui";
 import { PAYMENT_METHODS, type PaymentMethod } from "@/lib/purchase-items";
 import { CHANNEL_LABEL, SALE_CHANNELS, SALE_UNITS, type SaleChannel } from "@/lib/sale-channels";
-import { recordSale } from "../actions";
+import { recordSale, updateSale } from "../actions";
 
 export interface SaleSize {
   id: string;
@@ -28,7 +28,7 @@ export interface SaleSize {
 }
 
 /** A catalogue line (a size: takes units off stock) or a custom line (anything else). */
-interface Line {
+export interface Line {
   key: string;
   kind: "catalogue" | "custom";
   variantId: string;
@@ -65,28 +65,56 @@ const isBlank = (l: Line) =>
     ? !l.variantId && !l.unitPrice
     : !l.name && !l.size && !l.quantity && !l.unitPrice;
 
+/** A saved sale in the form's terms, for editing it. */
+export interface SaleFormValues {
+  channel: SaleChannel;
+  date: string;
+  customerName: string;
+  customerPhone: string;
+  city: string;
+  reference: string;
+  lines: Omit<Line, "key">[];
+  discount: string;
+  delivery: string;
+  payment: "paid" | "partly" | "unpaid";
+  amountPaid: string;
+  paidBy: PaymentMethod;
+  notes: string;
+}
+
 export function SaleForm({
   sizes,
   today,
   initialChannel,
+  editing,
 }: {
+  /** When editing, `available` already includes the units this sale holds. */
   sizes: SaleSize[];
   today: string;
   initialChannel: SaleChannel;
+  /** An existing sale. `held`: catalogue units it took off stock, or null if it didn't. */
+  editing?: { id: string; number: string; values: SaleFormValues; held: number | null };
 }) {
-  const [channel, setChannel] = useState<SaleChannel>(initialChannel);
-  const [date, setDate] = useState(today);
-  const [customerName, setCustomerName] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
-  const [city, setCity] = useState("");
-  const [reference, setReference] = useState("");
-  const [lines, setLines] = useState<Line[]>(() => [newLine("catalogue")]);
-  const [discount, setDiscount] = useState("");
-  const [delivery, setDelivery] = useState("");
-  const [payment, setPayment] = useState<"paid" | "partly" | "unpaid">("paid");
-  const [amountPaid, setAmountPaid] = useState("");
-  const [paidBy, setPaidBy] = useState<PaymentMethod>("Cash");
-  const [notes, setNotes] = useState("");
+  const v0 = editing?.values;
+  const [channel, setChannel] = useState<SaleChannel>(v0?.channel ?? initialChannel);
+  const [date, setDate] = useState(v0?.date ?? today);
+  const [customerName, setCustomerName] = useState(v0?.customerName ?? "");
+  const [customerPhone, setCustomerPhone] = useState(v0?.customerPhone ?? "");
+  const [city, setCity] = useState(v0?.city ?? "");
+  const [reference, setReference] = useState(v0?.reference ?? "");
+  const [lines, setLines] = useState<Line[]>(() =>
+    v0?.lines.length
+      ? v0.lines.map((l) => ({ ...l, key: crypto.randomUUID() }))
+      : [newLine("catalogue")],
+  );
+  const [discount, setDiscount] = useState(v0?.discount ?? "");
+  const [delivery, setDelivery] = useState(v0?.delivery ?? "");
+  const [payment, setPayment] = useState<"paid" | "partly" | "unpaid">(v0?.payment ?? "paid");
+  const [amountPaid, setAmountPaid] = useState(v0?.amountPaid ?? "");
+  const [paidBy, setPaidBy] = useState<PaymentMethod>(v0?.paidBy ?? "Cash");
+  const [notes, setNotes] = useState(v0?.notes ?? "");
+  // A sale recorded without changing stock (imported past sales) never changes it when edited.
+  const ignoreStock = editing?.held === null;
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, start] = useTransition();
   const toast = useToast();
@@ -102,7 +130,9 @@ export function SaleForm({
   for (const l of lines)
     if (l.kind === "catalogue" && l.variantId)
       wanted.set(l.variantId, (wanted.get(l.variantId) ?? 0) + num(l.quantity));
-  const short = [...wanted].filter(([id, q]) => q > (byId.get(id)?.available ?? 0));
+  const short = ignoreStock
+    ? []
+    : [...wanted].filter(([id, q]) => q > (byId.get(id)?.available ?? 0));
   const units = [...wanted.values()].reduce((s, q) => s + q, 0);
 
   const setLine = (i: number, patch: Partial<Line>) =>
@@ -111,7 +141,7 @@ export function SaleForm({
   const save = () =>
     start(async () => {
       const sent = lines.map((l, i) => ({ l, i })).filter(({ l }) => !isBlank(l));
-      const result = await recordSale({
+      const input = {
         channel,
         date,
         customerName,
@@ -142,7 +172,8 @@ export function SaleForm({
         amountPaid: num(amountPaid),
         paidBy,
         notes,
-      });
+      };
+      const result = editing ? await updateSale(editing.id, input) : await recordSale(input);
       if (!result.ok) {
         const fields: Record<string, string> = {};
         for (const [k, msg] of Object.entries(result.fields ?? {})) {
@@ -152,6 +183,11 @@ export function SaleForm({
         }
         setErrors(fields);
         return toast.error(result.error);
+      }
+      if (editing) {
+        toast.show(result.message);
+        router.push(`/sales/${editing.id}`);
+        return;
       }
       toast.show(result.message, {
         label: "View sale",
@@ -187,13 +223,22 @@ export function SaleForm({
         crumbs={[
           { label: "Sales" },
           { label: "Other sales", href: "/sales" },
-          { label: "Record sale" },
+          ...(editing
+            ? [{ label: editing.number, href: `/sales/${editing.id}` }, { label: "Edit" }]
+            : [{ label: "Record sale" }]),
         ]}
-        title="Record sale"
-        subtitle="A sale made outside the website. Catalogue items come off stock and count in your sales totals and profit."
+        title={editing ? `Edit ${editing.number}` : "Record sale"}
+        subtitle={
+          editing
+            ? "Only the difference in units changes stock: more of a size comes off, fewer or removed items go back."
+            : "A sale made outside the website. Catalogue items come off stock and count in your sales totals and profit."
+        }
         actions={
           <>
-            <Link href="/sales" className={buttonStyles.secondary}>
+            <Link
+              href={editing ? `/sales/${editing.id}` : "/sales"}
+              className={buttonStyles.secondary}
+            >
               Cancel
             </Link>
             <button
@@ -203,7 +248,7 @@ export function SaleForm({
               className={cn(buttonStyles.primary, "disabled:opacity-60")}
             >
               <Icon name="check" size={16} />
-              {pending ? "Saving…" : "Save sale"}
+              {pending ? "Saving…" : editing ? "Save changes" : "Save sale"}
             </button>
           </>
         }
@@ -303,7 +348,10 @@ export function SaleForm({
                       });
                     const size = byId.get(l.variantId);
                     const over =
-                      l.kind === "catalogue" && size && (wanted.get(size.id) ?? 0) > size.available;
+                      !ignoreStock &&
+                      l.kind === "catalogue" &&
+                      size &&
+                      (wanted.get(size.id) ?? 0) > size.available;
                     const qtyAndPrice = (
                       <>
                         <span className="flex flex-col gap-1">
@@ -380,7 +428,11 @@ export function SaleForm({
                             >
                               <option value="">Choose a product and size</option>
                               {sizes.map((s) => (
-                                <option key={s.id} value={s.id} disabled={s.available <= 0}>
+                                <option
+                                  key={s.id}
+                                  value={s.id}
+                                  disabled={!ignoreStock && s.available <= 0}
+                                >
                                   {s.label}
                                   {s.available <= 0
                                     ? " (out of stock)"
@@ -664,6 +716,8 @@ export function SaleForm({
                     . Record the purchase or adjust stock first.
                   </span>
                 </div>
+              ) : editing ? (
+                <StockChange units={units} held={editing.held} />
               ) : units ? (
                 <div className="mt-[14px] flex gap-2 rounded-[10px] bg-[#f3f7f1] p-3 text-[#1d4a2c]">
                   <Icon name="stock" size={14} className="mt-[3px] shrink-0" />
@@ -681,5 +735,32 @@ export function SaleForm({
         </form>
       </PageBody>
     </>
+  );
+}
+
+const unitsText = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "unit" : "units"}`;
+
+/** What saving an edited sale does to stock in total (sizes are checked one by one on save). */
+function StockChange({ units, held }: { units: number; held: number | null }) {
+  const diff = held === null ? 0 : units - held;
+  return (
+    <div className="mt-[14px] flex gap-2 rounded-[10px] bg-[#f3f7f1] p-3 text-[#1d4a2c]">
+      <Icon name="stock" size={14} className="mt-[3px] shrink-0" />
+      <span>
+        {held === null ? (
+          "This sale was recorded without changing stock, so saving leaves stock as it is."
+        ) : diff > 0 ? (
+          <>
+            Saving takes <strong>{unitsText(diff)} more</strong> off stock.
+          </>
+        ) : diff < 0 ? (
+          <>
+            Saving puts <strong>{unitsText(-diff)}</strong> back on stock.
+          </>
+        ) : (
+          "The number of units stays the same. If you changed a size, that size's stock is corrected."
+        )}
+      </span>
+    </div>
   );
 }

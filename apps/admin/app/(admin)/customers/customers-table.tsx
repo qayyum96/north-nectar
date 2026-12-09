@@ -2,9 +2,12 @@
 
 import { cn } from "@northnectar/ui";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { RowMenu } from "@/components/menus";
 import { Avatar, StatusBadge, tableStyles } from "@/components/ui";
 import { CUSTOMER_COLUMNS, type CustomerColumn } from "@/lib/customer-columns";
+import { DeleteCustomerDialog } from "./delete-customer";
 
 export interface CustomerRowView {
   id: string;
@@ -18,17 +21,24 @@ export interface CustomerRowView {
   last: string;
   whatsapp: boolean;
   whatsappHref: string | null;
+  /** Never placed an order, so it can be deleted. */
+  deletable?: boolean;
 }
 
 export function CustomersTable({
   rows,
   compact,
   hidden,
+  canManage = false,
 }: {
   rows: CustomerRowView[];
   compact: boolean;
   hidden: CustomerColumn[];
+  /** Owners and managers may delete customers without orders. */
+  canManage?: boolean;
 }) {
+  const [deleting, setDeleting] = useState<CustomerRowView | null>(null);
+  const router = useRouter();
   const cols = CUSTOMER_COLUMNS.filter((c) => !hidden.includes(c.key));
   const show = (k: CustomerColumn) => !hidden.includes(k);
   const GRID = { gridTemplateColumns: `1.4fr ${cols.map((c) => c.width).join(" ")} 40px` };
@@ -109,6 +119,7 @@ export function CustomersTable({
                   label={`More actions for ${r.name}`}
                   actions={[
                     { label: "View", href: `/customers/${r.id}` },
+                    { label: "Edit", href: `/customers/${r.id}?edit=1` },
                     ...(r.whatsappHref
                       ? [
                           {
@@ -118,6 +129,9 @@ export function CustomersTable({
                         ]
                       : []),
                     { label: "Create order", href: `/orders/new?customer=${r.id}` },
+                    ...(canManage && r.deletable
+                      ? [{ label: "Delete", danger: true, onSelect: () => setDeleting(r) }]
+                      : []),
                   ]}
                 />
               </span>
@@ -146,6 +160,16 @@ export function CustomersTable({
           </li>
         ))}
       </ul>
+      {deleting ? (
+        <DeleteCustomerDialog
+          customer={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            setDeleting(null);
+            router.refresh();
+          }}
+        />
+      ) : null}
     </>
   );
 }

@@ -2,10 +2,12 @@
 
 import { cn } from "@northnectar/ui";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Icon } from "@/components/icon";
 import { RowMenu } from "@/components/menus";
 import { StatusBadge, tableStyles } from "@/components/ui";
+import { DeletePurchaseDialog } from "./delete-purchase";
 import { PaymentDialog } from "./payment-dialog";
 
 export interface PurchaseRowView {
@@ -24,6 +26,8 @@ export interface PurchaseRowView {
   state: "paid" | "partly paid" | "unpaid";
   due: number;
   hasBill: boolean;
+  /** Catalogue units it added to stock. */
+  units: number;
 }
 
 const GRID = {
@@ -42,6 +46,8 @@ export function CustomPill({ label = "Custom" }: { label?: string }) {
 
 export function PurchasesTable({ rows }: { rows: PurchaseRowView[] }) {
   const [paying, setPaying] = useState<PurchaseRowView | null>(null);
+  const [deleting, setDeleting] = useState<PurchaseRowView | null>(null);
+  const router = useRouter();
   return (
     <>
       <div className="border-admin-line hidden overflow-x-auto border-t md:block">
@@ -144,6 +150,7 @@ export function PurchasesTable({ rows }: { rows: PurchaseRowView[] }) {
                   label={`More actions for ${p.number}`}
                   actions={[
                     { label: "View", href: `/purchases/${p.id}` },
+                    { label: "Edit", href: `/purchases/${p.id}/edit` },
                     ...(p.due > 0
                       ? [{ label: "Record payment", onSelect: () => setPaying(p) }]
                       : []),
@@ -156,6 +163,7 @@ export function PurchasesTable({ rows }: { rows: PurchaseRowView[] }) {
                           },
                         ]
                       : []),
+                    { label: "Delete", danger: true, onSelect: () => setDeleting(p) },
                   ]}
                 />
               </span>
@@ -188,6 +196,16 @@ export function PurchasesTable({ rows }: { rows: PurchaseRowView[] }) {
           key={paying.id}
           purchase={{ id: paying.id, number: paying.number, due: paying.due }}
           onClose={() => setPaying(null)}
+        />
+      ) : null}
+      {deleting ? (
+        <DeletePurchaseDialog
+          purchase={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            setDeleting(null);
+            router.refresh();
+          }}
         />
       ) : null}
     </>
