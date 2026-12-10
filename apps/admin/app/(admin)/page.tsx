@@ -45,6 +45,7 @@ function imageSrc(src: string | null) {
 
 function KpiCell({ kpi }: { kpi: Kpi }) {
   const up = (kpi.change ?? 0) >= 0;
+  const good = kpi.upIsBad ? !up || kpi.change === 0 : up;
   return (
     <div className="flex min-w-0 flex-col gap-1 px-4 py-[14px] shadow-[-1px_0_0_#e3e3e3,0_-1px_0_#e3e3e3] md:px-5 md:py-[18px]">
       <span className="text-admin-label text-[14px] leading-[1.35] font-semibold tracking-[0.05em] uppercase">
@@ -60,7 +61,7 @@ function KpiCell({ kpi }: { kpi: Kpi }) {
       <span className="text-admin-muted text-[14px]">
         {kpi.change !== null ? (
           <>
-            <span className={cn("font-semibold", up ? "text-[#1d6b3a]" : "text-admin-muted")}>
+            <span className={cn("font-semibold", good ? "text-[#1d6b3a]" : "text-admin-muted")}>
               {up ? "▲" : "▼"} {Math.abs(kpi.change)}%
             </span>{" "}
             vs last period
@@ -179,7 +180,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </p>
         ) : null}
 
-        <div className="border-admin-line grid grid-cols-2 overflow-hidden rounded-[12px] border bg-white md:grid-cols-[repeat(auto-fit,minmax(210px,1fr))]">
+        <div className="border-admin-line grid grid-cols-2 overflow-hidden rounded-[12px] border bg-white md:grid-cols-3">
           {data.kpis.map((kpi) => (
             <KpiCell key={kpi.label} kpi={kpi} />
           ))}

@@ -48,6 +48,8 @@ export const ICONS = {
   star: "m12 3 2.8 5.8 6.3.8-4.6 4.4 1.2 6.3L12 17.2l-5.7 3.1 1.2-6.3-4.6-4.4 6.3-.8z",
   /** A banknote: sales made outside the website. */
   cash: "M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6.5 9v.01M17.5 15v.01",
+  /** A wallet: business expenses. */
+  wallet: "M4 7h15a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4zM4 7V6a2 2 0 0 1 2-2h10v3M16 13.5h.01",
 } as const;
 
 export type IconName = keyof typeof ICONS;

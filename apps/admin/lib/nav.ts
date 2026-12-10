@@ -71,6 +71,13 @@ export const NAV: NavGroup[] = [
         phase: 4,
       },
       {
+        label: "Expenses",
+        href: "/expenses",
+        icon: "wallet",
+        roles: ["owner", "manager"],
+        phase: 4,
+      },
+      {
         label: "Suppliers",
         href: "/suppliers",
         icon: "suppliers",

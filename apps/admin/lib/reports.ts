@@ -86,37 +86,52 @@ export async function loadReports(range: DashboardRange, now = new Date()) {
 
   // Every page of rows: Supabase returns at most 1,000 per request.
   const until = new Date(Math.max(range.end.getTime(), end.getTime()));
-  const [webOrders, otherSales, purchaseRows, allPurchases, stock] = await Promise.all([
-    fetchAll<Omit<OrderRow, "channel"> & { source: string }>((a, b) =>
-      supabase
-        .from("orders")
-        .select(
-          "source, total, subtotal, discount, fulfilment_status, created_at, shipping_address, lines:order_lines(variant_id, name, variant_label, quantity, line_total, unit_cost)",
-        )
-        .neq("fulfilment_status", "cancelled")
-        .gte("created_at", from.toISOString())
-        .lt("created_at", until.toISOString())
-        .order("created_at")
-        .order("id")
-        .range(a, b),
-    ),
-    // Store, wholesale, WhatsApp and marketplace sales count with the orders (voided ones don't).
-    loadSales(supabase, { from: dayKey(from), to: dayKey(until), completedOnly: true }),
-    fetchAll<PurchaseRow>((a, b) =>
-      supabase
-        .from("purchases")
-        .select(
-          "total, amount_paid, delivery_cost, purchase_date, supplier_id, supplier:suppliers(name), lines:purchase_lines(variant_id, item_type, add_to_inventory, quantity, line_total, archived_at)",
-        )
-        .gte("purchase_date", dayKey(from))
-        .order("id")
-        .range(a, b),
-    ),
-    fetchAll<{ total: number; amount_paid: number; supplier_id: string | null }>((a, b) =>
-      supabase.from("purchases").select("total, amount_paid, supplier_id").order("id").range(a, b),
-    ),
-    loadStock(),
-  ]);
+  const [webOrders, otherSales, purchaseRows, allPurchases, stock, expenseRows] = await Promise.all(
+    [
+      fetchAll<Omit<OrderRow, "channel"> & { source: string }>((a, b) =>
+        supabase
+          .from("orders")
+          .select(
+            "source, total, subtotal, discount, fulfilment_status, created_at, shipping_address, lines:order_lines(variant_id, name, variant_label, quantity, line_total, unit_cost)",
+          )
+          .neq("fulfilment_status", "cancelled")
+          .gte("created_at", from.toISOString())
+          .lt("created_at", until.toISOString())
+          .order("created_at")
+          .order("id")
+          .range(a, b),
+      ),
+      // Store, wholesale, WhatsApp and marketplace sales count with the orders (voided ones don't).
+      loadSales(supabase, { from: dayKey(from), to: dayKey(until), completedOnly: true }),
+      fetchAll<PurchaseRow>((a, b) =>
+        supabase
+          .from("purchases")
+          .select(
+            "total, amount_paid, delivery_cost, purchase_date, supplier_id, supplier:suppliers(name), lines:purchase_lines(variant_id, item_type, add_to_inventory, quantity, line_total, archived_at)",
+          )
+          .gte("purchase_date", dayKey(from))
+          .order("id")
+          .range(a, b),
+      ),
+      fetchAll<{ total: number; amount_paid: number; supplier_id: string | null }>((a, b) =>
+        supabase
+          .from("purchases")
+          .select("total, amount_paid, supplier_id")
+          .order("id")
+          .range(a, b),
+      ),
+      loadStock(),
+      // Running costs from the Expenses page (rent, packaging, ads…), by the date paid.
+      fetchAll<{ expense_date: string; category: string; amount: number }>((a, b) =>
+        supabase
+          .from("expenses")
+          .select("expense_date, category, amount")
+          .gte("expense_date", dayKey(from))
+          .order("id")
+          .range(a, b),
+      ),
+    ],
+  );
   const orders: OrderRow[] = [
     ...webOrders.map(({ source, ...o }) => ({
       ...o,
@@ -240,6 +255,39 @@ export async function loadReports(range: DashboardRange, now = new Date()) {
   const lineProfit = (o: OrderRow) =>
     o.lines.reduce((s, l) => s + l.line_total - (l.unit_cost ?? 0) * l.quantity, 0) - o.discount;
 
+  // ---- Expenses: the Expenses page, plus expense items and delivery on supplier purchases.
+  const eDate = (e: { expense_date: string }) => `${e.expense_date}T00:00:00+05:00`;
+  const curE = expenseRows.filter((e) => inPeriod(eDate(e), range.start, range.end));
+  const prevE = expenseRows.filter((e) => inPeriod(eDate(e), range.prevStart, range.start));
+  const onPurchases = (p: PurchaseRow) =>
+    p.delivery_cost +
+    p.lines
+      .filter((l) => l.item_type === "custom" && !l.add_to_inventory)
+      .reduce((n, l) => n + l.line_total, 0);
+  const expensesOf = (es: typeof expenseRows, ps: PurchaseRow[]) =>
+    es.reduce((s, e) => s + e.amount, 0) + ps.reduce((s, p) => s + onPurchases(p), 0);
+  const expenses = expensesOf(curE, curP);
+  const expensesPrev = expensesOf(prevE, prevP);
+  const net = profit - expenses;
+  const netPrev = profitPrev - expensesPrev;
+  const byCategory = new Map<string, { count: number; amount: number }>();
+  const addCat = (k: string, amount: number) => {
+    if (amount <= 0) return;
+    const c = byCategory.get(k) ?? { count: 0, amount: 0 };
+    c.count++;
+    c.amount += amount;
+    byCategory.set(k, c);
+  };
+  for (const e of curE) addCat(e.category, e.amount);
+  for (const p of curP) {
+    addCat("Delivery on supplier purchases", p.delivery_cost);
+    for (const l of p.lines)
+      if (l.item_type === "custom" && !l.add_to_inventory)
+        addCat("Expense items on supplier purchases", l.line_total);
+  }
+  const weeklyExpenses = weekly(expenseRows, eDate, (e) => e.amount);
+  const weeklyOnPurchases = weekly(purchases, pDate, onPurchases);
+
   // ---- Purchases
   const pTotal = curP.reduce((s, p) => s + p.total, 0);
   // Catalogue sizes only: custom items (honey from a new supplier, cargo…) aren't units of stock.
@@ -331,7 +379,22 @@ export async function loadReports(range: DashboardRange, now = new Date()) {
           : null,
       costKnown,
       missingCosts: sizes.filter((r) => !r.costKnown).length,
-      weekly: weekly(orders.filter(kept), (o) => o.created_at, lineProfit),
+      expenses,
+      expensesChange: pct(expenses, expensesPrev),
+      net,
+      netChange: costKnown && prevCostKnown && netPrev > 0 ? pct(net, netPrev) : null,
+      netMargin: revenue > 0 ? Math.round((net / revenue) * 1000) / 10 : null,
+      // Net profit by week: profit on sales, less that week's expenses.
+      weekly: weekly(orders.filter(kept), (o) => o.created_at, lineProfit).map(
+        (v, i) => v - weeklyExpenses[i]! - weeklyOnPurchases[i]!,
+      ),
+      byCategory: [...byCategory.entries()]
+        .map(([category, v]) => ({
+          category,
+          ...v,
+          share: expenses > 0 ? Math.round((v.amount / expenses) * 1000) / 10 : 0,
+        }))
+        .sort((a, b) => b.amount - a.amount),
       byProduct: sizes
         .map((r) => ({
           label: r.label,

@@ -47,9 +47,19 @@ function tabTable(r: Reports, tab: ReportTab): TabTable {
         ["Gross profit change (%)", p.profitChange],
         ["Gross margin (%)", p.margin],
         ["Gross margin change (points)", p.marginChange],
+        ["Expenses (PKR)", p.expenses],
+        ["Expenses change (%)", p.expensesChange],
+        ["Net profit (PKR)", p.net],
+        ["Net profit change (%)", p.netChange],
+        ["Net margin (%)", p.netMargin],
       ],
-      weekly: "Gross profit (PKR)",
+      weekly: "Net profit (PKR)",
       values: p.weekly,
+      extra: {
+        title: "Expenses by category",
+        header: ["Category", "Entries", "Share (%)", "Amount (PKR)"],
+        rows: p.byCategory.map((c) => [c.category, c.count, c.share, c.amount]),
+      },
     };
   }
   if (tab === "products") {
@@ -124,7 +134,7 @@ export async function GET(request: Request) {
     return exportResponse(
       {
         title: `${t.extra.title} · ${period}`,
-        slug: `${slug}-channels`,
+        slug: `${slug}-${tab === "profit" ? "expenses" : "channels"}`,
         header: t.extra.header,
         rows: t.extra.rows,
         numeric: [1, 2, 3],

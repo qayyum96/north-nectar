@@ -269,17 +269,35 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           </span>
         ),
       },
-      { label: "Gross profit", value: formatPkr(p.profit), note: change(p.profitChange) },
       {
-        label: "Gross margin",
-        value: p.margin === null ? "—" : `${num(p.margin)}%`,
-        note:
-          p.marginChange === null
-            ? "No figures for the previous period"
-            : change(p.marginChange, { unit: "points" }),
+        label: "Gross profit",
+        value: formatPkr(p.profit),
+        note: p.margin === null ? change(p.profitChange) : `${num(p.margin)}% of revenue`,
+      },
+      {
+        label: "Expenses",
+        value: formatPkr(p.expenses),
+        note: change(p.expensesChange, { goodWhenUp: false }),
+      },
+      {
+        label: "Net profit",
+        value: formatPkr(p.net),
+        alert: p.net < 0,
+        good: p.net > 0,
+        note: p.netMargin === null ? change(p.netChange) : `${num(p.netMargin)}% of revenue`,
       },
     ];
-    chart = { title: "Gross profit by week", values: p.weekly };
+    chart = { title: "Net profit by week", values: p.weekly };
+    extra = {
+      title: "Expenses by category",
+      exportHref: exportHref("channels"),
+      header: ["Category", "Entries", "Share", "Amount"],
+      rows: p.byCategory.map((c) => ({
+        key: c.category,
+        cells: [c.category, num(c.count), `${num(c.share)}%`, formatPkr(c.amount)],
+      })),
+      empty: "No expenses in this period.",
+    };
     table = {
       title: "Profit by product",
       exportHref: exportHref("table"),

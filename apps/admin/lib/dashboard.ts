@@ -88,6 +88,8 @@ export interface Kpi {
   change: number | null;
   /** Shown instead of the comparison (e.g. why a value is missing). */
   note?: string;
+  /** A rise is bad news (expenses), so it isn't shown in green. */
+  upIsBad?: boolean;
 }
 
 const pctChange = (now: number, before: number) =>
@@ -103,7 +105,7 @@ export async function loadDashboard(range: DashboardRange) {
       (data) => ({ data, error: null as unknown }),
       (error: unknown) => ({ data: [] as T[], error }),
     );
-  const [ordersRes, recentRes, messagesRes, variantsRes, purchasesRes, salesRes] =
+  const [ordersRes, recentRes, messagesRes, variantsRes, purchasesRes, salesRes, expensesRes] =
     await Promise.all([
       // Sales figures leave out cancelled and returned (refunded) orders.
       all<OrderRow>((a, b) =>
@@ -146,10 +148,22 @@ export async function loadDashboard(range: DashboardRange) {
             products: { name: string; status: string };
           }[]
         >(),
-      all<{ total: number; purchase_date: string }>((a, b) =>
+      all<{
+        total: number;
+        purchase_date: string;
+        delivery_cost: number;
+        lines: {
+          item_type: string;
+          add_to_inventory: boolean;
+          line_total: number;
+          archived_at: string | null;
+        }[];
+      }>((a, b) =>
         supabase
           .from("purchases")
-          .select("total, purchase_date")
+          .select(
+            "total, purchase_date, delivery_cost, lines:purchase_lines(item_type, add_to_inventory, line_total, archived_at)",
+          )
           .gte("purchase_date", dayKey(range.prevStart))
           .lt("purchase_date", dayKey(range.end))
           .order("id")
@@ -164,6 +178,16 @@ export async function loadDashboard(range: DashboardRange) {
         (data) => ({ data, error: null as unknown }),
         (error: unknown) => ({ data: [], error }),
       ),
+      // Running costs (Expenses page), owners and managers only.
+      all<{ amount: number; expense_date: string }>((a, b) =>
+        supabase
+          .from("expenses")
+          .select("amount, expense_date")
+          .gte("expense_date", dayKey(range.prevStart))
+          .lt("expense_date", dayKey(range.end))
+          .order("id")
+          .range(a, b),
+      ),
     ]);
   const purchases = purchasesRes.data;
   const startKey = dayKey(range.start);
@@ -174,6 +198,22 @@ export async function loadDashboard(range: DashboardRange) {
     .filter((p) => p.purchase_date < startKey)
     .reduce((s, p) => s + p.total, 0);
   const anyPurchases = purchases.length > 0;
+  // Expenses as in Reports: the Expenses page plus expense items and delivery on purchases.
+  const costsOn = (p: (typeof purchases)[number]) =>
+    p.delivery_cost +
+    p.lines
+      .filter((l) => !l.archived_at && l.item_type === "custom" && !l.add_to_inventory)
+      .reduce((n, l) => n + l.line_total, 0);
+  const expenseSum = (now: boolean) =>
+    expensesRes.data
+      .filter((e) => e.expense_date >= startKey === now)
+      .reduce((s, e) => s + e.amount, 0) +
+    purchases
+      .filter((p) => p.purchase_date >= startKey === now)
+      .reduce((s, p) => s + costsOn(p), 0);
+  const expensesNow = expenseSum(true);
+  const expensesBefore = expenseSum(false);
+  const anyExpenses = expensesRes.data.length > 0 || expensesNow + expensesBefore > 0;
 
   const orders: OrderRow[] = [
     ...ordersRes.data,
@@ -222,6 +262,14 @@ export async function loadDashboard(range: DashboardRange) {
       format: "pkr",
       change: anyPurchases ? pctChange(spentNow, spentBefore) : null,
       note: anyPurchases ? "No purchases last period" : "No purchases recorded yet",
+    },
+    {
+      label: "Expenses",
+      value: expensesNow,
+      format: "pkr",
+      change: pctChange(expensesNow, expensesBefore),
+      note: anyExpenses ? "No expenses last period" : "No expenses recorded yet",
+      upIsBad: true,
     },
     profitNow === null
       ? {
