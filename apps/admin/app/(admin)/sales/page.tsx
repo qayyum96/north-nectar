@@ -47,6 +47,7 @@ export default async function SalesPage({
       pay: s.payment_status,
       due: s.outstanding,
       void: s.status === "void",
+      stockApplied: s.stock_applied,
     };
   });
   const filterQuery = new URLSearchParams(

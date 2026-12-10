@@ -24,6 +24,8 @@ export interface PurchaseRowView {
   state: "paid" | "partly paid" | "unpaid";
   due: number;
   hasBill: boolean;
+  /** Catalogue units it added to stock. */
+  units: number;
 }
 
 const GRID = {
@@ -144,6 +146,7 @@ export function PurchasesTable({ rows }: { rows: PurchaseRowView[] }) {
                   label={`More actions for ${p.number}`}
                   actions={[
                     { label: "View", href: `/purchases/${p.id}` },
+                    { label: "Edit", href: `/purchases/${p.id}/edit` },
                     ...(p.due > 0
                       ? [{ label: "Record payment", onSelect: () => setPaying(p) }]
                       : []),

@@ -150,8 +150,17 @@ export function AddSupplierButton() {
   );
 }
 
-export function EditSupplierButton({ id, initial }: { id: string; initial: SupplierFormValues }) {
-  const [open, setOpen] = useState(false);
+export function EditSupplierButton({
+  id,
+  initial,
+  startOpen = false,
+}: {
+  id: string;
+  initial: SupplierFormValues;
+  /** Opened from the grid's Edit. */
+  startOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(startOpen);
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className={buttonStyles.secondary}>

@@ -17,7 +17,7 @@ import {
 } from "@/components/ui";
 import { createBrowserSupabase } from "@/lib/supabase/browser";
 import { SupplierDialog } from "../../suppliers/supplier-dialog";
-import { recordPurchase } from "../actions";
+import { recordPurchase, updatePurchase } from "../actions";
 import { PAYMENT_METHODS, PURCHASE_UNITS, type PaymentMethod } from "@/lib/purchase-items";
 
 export interface PickSize {
@@ -31,8 +31,10 @@ export interface PickSize {
  * A catalogue line (a size from the catalogue: adds to its stock) or a custom line (anything else,
  * e.g. honey from a new supplier, packaging, cargo: recorded on the purchase only).
  */
-interface Line {
+export interface Line {
   key: string;
+  /** The saved item, when editing. */
+  id?: string;
   kind: "catalogue" | "custom";
   variantId: string;
   name: string;
@@ -68,29 +70,53 @@ const isBlank = (l: Line) =>
     ? !l.variantId && !l.quantity && !l.unitCost
     : !l.name && !l.size && !l.quantity && !l.unitCost;
 
+/** A saved purchase in the form's terms, for editing it. */
+export interface PurchaseFormValues {
+  supplierId: string;
+  date: string;
+  reference: string;
+  lines: Omit<Line, "key">[];
+  payment: "paid" | "partly" | "unpaid";
+  amountPaid: string;
+  paidBy: PaymentMethod;
+  delivery: string;
+  notes: string;
+  bill: { path: string; name: string; size: number } | null;
+}
+
 export function PurchaseForm({
   suppliers,
   sizes,
   initialSupplier,
   today,
+  editing,
 }: {
   suppliers: { id: string; name: string }[];
   sizes: PickSize[];
   initialSupplier: string;
   today: string;
+  /** An existing purchase. `held`: catalogue units it added to stock. */
+  editing?: { id: string; number: string; values: PurchaseFormValues; held: number };
 }) {
+  const v0 = editing?.values;
   const [supplierList, setSupplierList] = useState(suppliers);
-  const [supplierId, setSupplierId] = useState(initialSupplier);
+  const [supplierId, setSupplierId] = useState(v0?.supplierId ?? initialSupplier);
   const [addingSupplier, setAddingSupplier] = useState(false);
-  const [date, setDate] = useState(today);
-  const [reference, setReference] = useState("");
-  const [lines, setLines] = useState<Line[]>(() => [newLine("catalogue")]);
-  const [payment, setPayment] = useState<"paid" | "partly" | "unpaid">("paid");
-  const [amountPaid, setAmountPaid] = useState("");
-  const [paidBy, setPaidBy] = useState<PaymentMethod>("Bank transfer");
-  const [delivery, setDelivery] = useState("");
-  const [notes, setNotes] = useState("");
-  const [bill, setBill] = useState<{ path: string; name: string; size: number } | null>(null);
+  const [date, setDate] = useState(v0?.date ?? today);
+  const [reference, setReference] = useState(v0?.reference ?? "");
+  const [lines, setLines] = useState<Line[]>(() =>
+    v0?.lines.length
+      ? v0.lines.map((l) => ({ ...l, key: crypto.randomUUID() }))
+      : [newLine("catalogue")],
+  );
+  const [payment, setPayment] = useState<"paid" | "partly" | "unpaid">(v0?.payment ?? "paid");
+  const [amountPaid, setAmountPaid] = useState(v0?.amountPaid ?? "");
+  const [paidBy, setPaidBy] = useState<PaymentMethod>(v0?.paidBy ?? "Bank transfer");
+  const [delivery, setDelivery] = useState(v0?.delivery ?? "");
+  const [notes, setNotes] = useState(v0?.notes ?? "");
+  const [bill, setBill] = useState<{ path: string; name: string; size: number } | null>(
+    v0?.bill ?? null,
+  );
   const [uploading, setUploading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, start] = useTransition();
@@ -134,7 +160,7 @@ export function PurchaseForm({
     start(async () => {
       // Empty rows are left out; errors come back by position, so map them to the rows shown.
       const sent = lines.map((l, i) => ({ l, i })).filter(({ l }) => !isBlank(l));
-      const result = await recordPurchase({
+      const input = {
         supplierId,
         date,
         reference,
@@ -142,12 +168,14 @@ export function PurchaseForm({
           l.kind === "catalogue"
             ? {
                 kind: "catalogue" as const,
+                id: l.id,
                 variantId: l.variantId,
                 quantity: qtyOf(l),
                 unitCost: num(l.unitCost),
               }
             : {
                 kind: "custom" as const,
+                id: l.id,
                 name: l.name,
                 size: l.size,
                 unit: l.unit,
@@ -162,7 +190,10 @@ export function PurchaseForm({
         paidBy,
         notes,
         bill,
-      });
+      };
+      const result = editing
+        ? await updatePurchase(editing.id, input)
+        : await recordPurchase(input);
       if (!result.ok) {
         const fields: Record<string, string> = {};
         for (const [k, msg] of Object.entries(result.fields ?? {})) {
@@ -172,6 +203,11 @@ export function PurchaseForm({
         }
         setErrors(fields);
         return toast.error(result.error);
+      }
+      if (editing) {
+        toast.show(result.message);
+        router.push(`/purchases/${editing.id}`);
+        return;
       }
       toast.show(result.message, { label: "View stock", onClick: () => router.push("/stock") });
       router.push("/purchases");
@@ -190,13 +226,22 @@ export function PurchaseForm({
         crumbs={[
           { label: "Inventory" },
           { label: "Purchases", href: "/purchases" },
-          { label: "New purchase" },
+          ...(editing
+            ? [{ label: editing.number, href: `/purchases/${editing.id}` }, { label: "Edit" }]
+            : [{ label: "New purchase" }]),
         ]}
-        title="Record purchase"
-        subtitle="Catalogue items add to stock and record the cost for profit. Custom items are recorded on the purchase only."
+        title={editing ? `Edit ${editing.number}` : "Record purchase"}
+        subtitle={
+          editing
+            ? "Only the difference in units changes stock. Units that were already sold can't be taken off again."
+            : "Catalogue items add to stock and record the cost for profit. Custom items are recorded on the purchase only."
+        }
         actions={
           <>
-            <Link href="/purchases" className={buttonStyles.secondary}>
+            <Link
+              href={editing ? `/purchases/${editing.id}` : "/purchases"}
+              className={buttonStyles.secondary}
+            >
               Cancel
             </Link>
             <button
@@ -206,7 +251,7 @@ export function PurchaseForm({
               className={cn(buttonStyles.primary, "disabled:opacity-60")}
             >
               <Icon name="check" size={16} />
-              {pending ? "Saving…" : "Save purchase"}
+              {pending ? "Saving…" : editing ? "Save changes" : "Save purchase"}
             </button>
           </>
         }
@@ -673,7 +718,9 @@ export function PurchaseForm({
                   </span>
                 </div>
               </div>
-              {summary.length ? (
+              {editing ? (
+                <StockChange diff={units - editing.held} />
+              ) : summary.length ? (
                 <div className="mt-[14px] flex gap-2 rounded-[10px] bg-[#f3f7f1] p-3 text-[#1d4a2c]">
                   <Icon name="stock" size={14} className="mt-[3px] shrink-0" />
                   <span>
@@ -714,5 +761,29 @@ export function PurchaseForm({
         />
       ) : null}
     </>
+  );
+}
+
+const unitsText = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "unit" : "units"}`;
+
+/** What saving an edited purchase does to stock in total (sizes are checked one by one on save). */
+function StockChange({ diff }: { diff: number }) {
+  return (
+    <div className="mt-[14px] flex gap-2 rounded-[10px] bg-[#f3f7f1] p-3 text-[#1d4a2c]">
+      <Icon name="stock" size={14} className="mt-[3px] shrink-0" />
+      <span>
+        {diff > 0 ? (
+          <>
+            Saving adds <strong>{unitsText(diff)} more</strong> to stock.
+          </>
+        ) : diff < 0 ? (
+          <>
+            Saving takes <strong>{unitsText(-diff)}</strong> off stock again.
+          </>
+        ) : (
+          "The number of units stays the same. If you changed a size, that size's stock is corrected."
+        )}
+      </span>
+    </div>
   );
 }

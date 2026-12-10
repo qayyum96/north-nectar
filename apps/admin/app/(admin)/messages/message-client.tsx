@@ -3,10 +3,11 @@
 import { cn } from "@northnectar/ui";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { DangerButton, Dialog } from "@/components/dialog";
 import { Icon } from "@/components/icon";
 import { useToast } from "@/components/toast";
-import { buttonStyles, fieldStyles } from "@/components/ui";
-import { markUnread, reopenMessage, resolveMessage } from "./actions";
+import { buttonStyles, extraButtonStyles, fieldStyles } from "@/components/ui";
+import { deleteMessage, markUnread, reopenMessage, resolveMessage } from "./actions";
 
 export function ResolveButton({ id, resolved }: { id: string; resolved: boolean }) {
   const [pending, start] = useTransition();
@@ -58,6 +59,63 @@ export function ResolveButton({ id, resolved }: { id: string; resolved: boolean 
       <Icon name="check" size={16} />
       Mark as resolved
     </button>
+  );
+}
+
+export function DeleteMessageButton({ id, from }: { id: string; from: string }) {
+  const [open, setOpen] = useState(false);
+  const [pending, start] = useTransition();
+  const toast = useToast();
+  const router = useRouter();
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className={extraButtonStyles.danger}
+        aria-label={`Delete the message from ${from}`}
+      >
+        <Icon name="trash" size={16} />
+        Delete
+      </button>
+      {open ? (
+        <Dialog
+          open
+          onClose={() => setOpen(false)}
+          title={`Delete the message from ${from}?`}
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className={buttonStyles.secondary}
+              >
+                Keep it
+              </button>
+              <DangerButton
+                disabled={pending}
+                onClick={() =>
+                  start(async () => {
+                    const r = await deleteMessage(id);
+                    if (!r.ok) return toast.error(r.error);
+                    toast.show(r.message);
+                    setOpen(false);
+                    router.push("/messages");
+                  })
+                }
+              >
+                {pending ? "Deleting…" : "Delete message"}
+              </DangerButton>
+            </>
+          }
+        >
+          <p className="text-admin-muted m-0 leading-[1.6]">
+            <strong className="text-admin-text">This can&apos;t be undone.</strong> Use it for spam
+            and tests. For a real question that has been answered, mark it as resolved instead.
+          </p>
+        </Dialog>
+      ) : null}
+    </>
   );
 }
 

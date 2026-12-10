@@ -237,8 +237,17 @@ export function AddCustomerButton() {
 }
 
 /** "Edit" link for the customer page. */
-export function EditCustomerButton({ id, initial }: { id: string; initial: CustomerFormValues }) {
-  const [open, setOpen] = useState(false);
+export function EditCustomerButton({
+  id,
+  initial,
+  startOpen = false,
+}: {
+  id: string;
+  initial: CustomerFormValues;
+  /** Opened from the grid's Edit. */
+  startOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(startOpen);
   return (
     <>
       <button

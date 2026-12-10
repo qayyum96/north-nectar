@@ -25,7 +25,8 @@ export default async function CustomersPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requireStaff();
+  const staff = await requireStaff();
+  const canManage = staff.role === "owner" || staff.role === "manager";
   const filters = parseCustomerFilters(await searchParams);
   const [data, jar] = await Promise.all([loadCustomers(filters), cookies()]);
   const compact = jar.get("nn-density")?.value === "compact";
@@ -55,6 +56,8 @@ export default async function CustomersPage({
     last: c.last_order_at ? dateLabel(c.last_order_at) : "No orders",
     whatsapp: c.whatsapp_opt_in,
     whatsappHref: whatsappLink(c.phone),
+    // Never ordered: the order count leaves out cancelled orders, which still keep the customer.
+    deletable: !c.last_order_at,
   }));
 
   const diff = kpis.newThisMonth - kpis.newPrevMonth;
@@ -144,7 +147,7 @@ export default async function CustomersPage({
           />
           {rows.length > 0 ? (
             <>
-              <CustomersTable rows={rows} compact={compact} hidden={hidden} />
+              <CustomersTable rows={rows} compact={compact} hidden={hidden} canManage={canManage} />
               <Pagination
                 shown={rows.length}
                 total={data.count}

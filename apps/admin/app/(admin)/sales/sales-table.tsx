@@ -21,6 +21,7 @@ export interface SaleRowView {
   pay: "paid" | "partly_paid" | "unpaid";
   due: number;
   void: boolean;
+  stockApplied: boolean;
 }
 
 const GRID = {
@@ -53,7 +54,13 @@ export function SalesTable({ rows, canManage }: { rows: SaleRowView[]; canManage
             <span role="columnheader" aria-label="Actions" />
           </div>
           {rows.map((s) => {
-            const ref = { id: s.id, number: s.number, due: s.due };
+            const ref = {
+              id: s.id,
+              number: s.number,
+              due: s.due,
+              void: s.void,
+              stockApplied: s.stockApplied,
+            };
             return (
               <div
                 key={s.id}
@@ -113,6 +120,9 @@ export function SalesTable({ rows, canManage }: { rows: SaleRowView[]; canManage
                     label={`More actions for ${s.number}`}
                     actions={[
                       { label: "View", href: `/sales/${s.id}` },
+                      ...(canManage && !s.void
+                        ? [{ label: "Edit", href: `/sales/${s.id}/edit` }]
+                        : []),
                       ...(canManage && !s.void && s.due > 0
                         ? [
                             {

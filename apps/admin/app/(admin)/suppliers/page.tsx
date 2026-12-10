@@ -154,7 +154,12 @@ export default async function SuppliersPage({
                         {formatPkr(s.balance_due)}
                       </span>
                       <span role="cell">
-                        <SupplierRowMenu id={s.id} name={s.name} whatsapp={whatsappLink(s.phone)} />
+                        <SupplierRowMenu
+                          id={s.id}
+                          name={s.name}
+                          whatsapp={whatsappLink(s.phone)}
+                          purchases={s.purchases_count}
+                        />
                       </span>
                     </div>
                   ))}

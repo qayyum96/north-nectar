@@ -25,6 +25,10 @@ export interface SaleLine {
   /** Cost per unit when sold, for profit (null when not known). */
   unit_cost: number | null;
   sort_order: number;
+  /** Part of the sale's received money that is for this item. */
+  amount_paid: number;
+  /** Archived: shown on the sale only, left out of its total, stock and every report. */
+  archived_at: string | null;
 }
 
 export interface SaleRow {
@@ -57,10 +61,14 @@ export interface SaleRow {
 
 export const SALE_COLUMNS = "*, lines:sale_lines(*)";
 
-/** Lines in their saved order; quantity is numeric(14,3) so make sure it's a number. */
-const sortLines = (s: SaleRow): SaleRow => ({
+/**
+ * Lines in their saved order; quantity is numeric(14,3) so make sure it's a number. Archived items
+ * are left out unless asked for (only the sale's own page shows them).
+ */
+const sortLines = (s: SaleRow, archived = false): SaleRow => ({
   ...s,
   lines: [...s.lines]
+    .filter((l) => archived || !l.archived_at)
     .map((l) => ({ ...l, quantity: Number(l.quantity) }))
     .sort((a, b) => a.sort_order - b.sort_order),
 });
@@ -82,14 +90,14 @@ export async function loadSales(
       .order("id")
       .range(a, b);
   });
-  return data.map(sortLines);
+  return data.map((s) => sortLines(s));
 }
 
 export async function loadSale(id: string): Promise<SaleRow | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const supabase = await createClient();
   const { data } = await supabase.from("sales").select(SALE_COLUMNS).eq("id", id).maybeSingle();
-  return data ? sortLines(data as SaleRow) : null;
+  return data ? sortLines(data as SaleRow, true) : null;
 }
 
 /* ----------------------------------------------------------------------------------------------
