@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Icon } from "@/components/icon";
+import { RelatedExpenses } from "@/components/related-expenses";
 import { Card, CardHeader, PageBody, PageHeader, StatusBadge, buttonStyles } from "@/components/ui";
 import { requireStaff } from "@/lib/auth";
 import { dateLabel, formatPkr, plural } from "@/lib/format";
@@ -250,6 +251,7 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
                 <p className="text-admin-muted m-0 whitespace-pre-line">{p.notes}</p>
               </Card>
             ) : null}
+            <RelatedExpenses type="purchase" id={p.id} />
           </div>
         </div>
       </PageBody>

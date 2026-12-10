@@ -2,9 +2,11 @@
 
 import { cn } from "@northnectar/ui";
 import Link from "next/link";
+import { useState } from "react";
 import { Icon } from "@/components/icon";
 import { RowMenu } from "@/components/menus";
 import { tableStyles } from "@/components/ui";
+import { ChargeEditDialog, DeleteRowDialog } from "./row-dialogs";
 
 export interface ExpenseRowView {
   key: string;
@@ -20,6 +22,13 @@ export interface ExpenseRowView {
   paidFrom: string;
   amount: string;
   hasReceipt: boolean;
+  /** Added here for a purchase, sale or order: its number and page. */
+  link: { number: string; href: string } | null;
+  amountValue: number;
+  /** Purchase rows: the charge item's id, or null for the purchase's delivery charge. */
+  chargeLine: string | null;
+  chargeName: string;
+  supplier: string;
 }
 
 const GRID = {
@@ -40,6 +49,9 @@ function FromPurchase() {
 }
 
 export function ExpensesTable({ rows }: { rows: ExpenseRowView[] }) {
+  const [editing, setEditing] = useState<ExpenseRowView | null>(null);
+  const [deleting, setDeleting] = useState<ExpenseRowView | null>(null);
+  const openReceipt = (e: ExpenseRowView) => window.open(receiptOf(e), "_blank", "noopener");
   return (
     <>
       <div className="border-admin-line hidden overflow-x-auto border-t md:block">
@@ -77,9 +89,21 @@ export function ExpensesTable({ rows }: { rows: ExpenseRowView[] }) {
               </span>
               <span role="cell" className="flex min-w-0 flex-col">
                 <span className="truncate">{e.description || "—"}</span>
-                {e.paidTo ? (
+                {e.paidTo || e.link ? (
                   <span className="text-admin-muted truncate">
-                    {e.source === "purchase" ? "from" : "to"} {e.paidTo}
+                    {e.paidTo ? `${e.source === "purchase" ? "from" : "to"} ${e.paidTo}` : ""}
+                    {e.paidTo && e.link ? " · " : ""}
+                    {e.link ? (
+                      <>
+                        for{" "}
+                        <Link
+                          href={e.link.href}
+                          className="font-semibold text-forest-600 hover:underline"
+                        >
+                          {e.link.number}
+                        </Link>
+                      </>
+                    ) : null}
                   </span>
                 ) : null}
               </span>
@@ -110,28 +134,19 @@ export function ExpensesTable({ rows }: { rows: ExpenseRowView[] }) {
                   actions={
                     e.source === "purchase"
                       ? [
-                          { label: "View purchase", href: pageOf(e) },
-                          { label: "Edit purchase", href: `/purchases/${e.id}/edit` },
+                          { label: "Edit expense", onSelect: () => setEditing(e) },
                           ...(e.hasReceipt
-                            ? [
-                                {
-                                  label: "Bill photo",
-                                  onSelect: () => window.open(receiptOf(e), "_blank", "noopener"),
-                                },
-                              ]
+                            ? [{ label: "Bill photo", onSelect: () => openReceipt(e) }]
                             : []),
+                          { label: "Delete expense", danger: true, onSelect: () => setDeleting(e) },
                         ]
                       : [
-                          { label: "View", href: pageOf(e) },
-                          { label: "Edit", href: `/expenses/${e.id}/edit` },
+                          { label: "View expense", href: pageOf(e) },
+                          { label: "Edit expense", href: `/expenses/${e.id}/edit` },
                           ...(e.hasReceipt
-                            ? [
-                                {
-                                  label: "Receipt photo",
-                                  onSelect: () => window.open(receiptOf(e), "_blank", "noopener"),
-                                },
-                              ]
+                            ? [{ label: "Receipt photo", onSelect: () => openReceipt(e) }]
                             : []),
+                          { label: "Delete expense", danger: true, onSelect: () => setDeleting(e) },
                         ]
                   }
                 />
@@ -160,6 +175,12 @@ export function ExpensesTable({ rows }: { rows: ExpenseRowView[] }) {
           </li>
         ))}
       </ul>
+      {editing ? (
+        <ChargeEditDialog key={editing.key} row={editing} onClose={() => setEditing(null)} />
+      ) : null}
+      {deleting ? (
+        <DeleteRowDialog key={deleting.key} row={deleting} onClose={() => setDeleting(null)} />
+      ) : null}
     </>
   );
 }

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { Card, CardHeader, PageBody, PageHeader, StatusBadge } from "@/components/ui";
+import { RelatedExpenses } from "@/components/related-expenses";
 import { requireStaff } from "@/lib/auth";
 import {
   dateTimeLabel,
@@ -302,6 +303,7 @@ export default async function OrderPage({ params }: { params: Promise<{ number: 
             </Card>
             <InternalNotes orderId={o.id} initial={o.internal_notes} />
             <TagsCard orderId={o.id} initial={o.tags} />
+            {staff.role !== "staff" ? <RelatedExpenses type="order" id={o.id} /> : null}
           </div>
         </div>
       </PageBody>

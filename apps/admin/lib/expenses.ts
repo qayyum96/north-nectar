@@ -3,6 +3,8 @@ import { fetchAll } from "@/lib/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import { monthStartPk, prevMonthStartPk } from "./inventory";
 import { PURCHASE_CATEGORY } from "./expense-categories";
+import type { ExpenseLink, LinkOption, LinkType } from "./expense-links";
+import { formatPkr } from "./format";
 import { cleanSearch } from "./orders";
 
 export interface ExpenseRow {
@@ -22,10 +24,22 @@ export interface ExpenseRow {
   created_at: string;
   updated_at: string;
   actor: { name: string | null } | null;
+  /** The purchase, other sale or website order it was for (at most one). */
+  purchase: { id: string; number: string } | null;
+  sale: { id: string; number: string } | null;
+  order: { id: string; number: string } | null;
 }
 
 const COLUMNS =
-  "id, number, expense_date, category, description, amount, paid_from, paid_to, paid_by, notes, receipt_path, receipt_name, receipt_size, created_at, updated_at, actor:staff(name)";
+  "id, number, expense_date, category, description, amount, paid_from, paid_to, paid_by, notes, receipt_path, receipt_name, receipt_size, created_at, updated_at, actor:staff(name), purchase:purchases!related_purchase_id(id, number), sale:sales!related_sale_id(id, number), order:orders!related_order_id(id, number)";
+
+/** What the expense was for, if anything. */
+export function linkOf(e: Pick<ExpenseRow, "purchase" | "sale" | "order">): ExpenseLink | null {
+  if (e.purchase) return { type: "purchase", ...e.purchase };
+  if (e.sale) return { type: "sale", ...e.sale };
+  if (e.order) return { type: "order", ...e.order };
+  return null;
+}
 
 export async function loadExpenses(): Promise<ExpenseRow[]> {
   const supabase = await createClient();
@@ -82,6 +96,12 @@ export interface ExpenseEntry {
   paidBy: string;
   notes: string;
   hasReceipt: boolean;
+  /** Expenses added here: the purchase, sale or order it was for. */
+  link: ExpenseLink | null;
+  /** Purchase rows: the charge item's id, or null for the purchase's delivery charge. */
+  chargeLine: string | null;
+  /** Purchase rows: the charge's own name, for editing it. */
+  chargeName: string;
 }
 
 interface PurchaseCharges {
@@ -138,6 +158,9 @@ export async function loadExpenseEntries(): Promise<ExpenseEntry[]> {
     paidBy: e.paid_by,
     notes: e.notes,
     hasReceipt: !!e.receipt_path,
+    link: linkOf(e),
+    chargeLine: null,
+    chargeName: "",
   }));
   for (const p of purchases) {
     const base = {
@@ -152,12 +175,15 @@ export async function loadExpenseEntries(): Promise<ExpenseEntry[]> {
       paidBy: "",
       notes: "",
       hasReceipt: !!p.bill_path,
+      link: null,
     };
     for (const l of p.lines.filter(isCharge))
       if (l.line_total > 0)
         out.push({
           ...base,
           key: l.id,
+          chargeLine: l.id,
+          chargeName: l.description,
           description: [l.description, l.size, l.detail].filter(Boolean).join(" · "),
           amount: l.line_total,
         });
@@ -165,6 +191,8 @@ export async function loadExpenseEntries(): Promise<ExpenseEntry[]> {
       out.push({
         ...base,
         key: `${p.id}-delivery`,
+        chargeLine: null,
+        chargeName: "Delivery to warehouse",
         description: "Delivery to warehouse",
         amount: p.delivery_cost,
       });
@@ -236,7 +264,7 @@ export function filterExpenses(rows: ExpenseEntry[], f: ExpenseFilters, now = ne
     if (f.period === "year" && d < year) return false;
     if (f.q) {
       const hay =
-        `${e.number} ${e.category} ${e.description} ${e.paidTo} ${e.paidBy} ${e.notes}`.toLowerCase();
+        `${e.number} ${e.category} ${e.description} ${e.paidTo} ${e.paidBy} ${e.notes} ${e.link?.number ?? ""}`.toLowerCase();
       if (!hay.includes(f.q)) return false;
     }
     return true;
@@ -280,4 +308,123 @@ export function expenseKpis(all: ExpenseEntry[], now = new Date()) {
     onPurchases: sum(fromPurchases),
     onPurchasesCount: fromPurchases.length,
   };
+}
+
+/* ----------------------------------------------------------------------------------------------
+ * Links: what an expense was for
+ * -------------------------------------------------------------------------------------------- */
+
+const shortDate = (iso: string) =>
+  new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Karachi",
+  }).format(new Date(iso.length === 10 ? `${iso}T12:00:00+05:00` : iso));
+
+/** Purchases, other sales and website orders for the "Related to" picker, newest first. */
+export async function loadLinkOptions(): Promise<LinkOption[]> {
+  const supabase = await createClient();
+  const [purchases, sales, orders] = await Promise.all([
+    fetchAll<{
+      id: string;
+      number: string;
+      purchase_date: string;
+      total: number;
+      supplier: { name: string } | null;
+    }>((a, b) =>
+      supabase
+        .from("purchases")
+        .select("id, number, purchase_date, total, supplier:suppliers(name)")
+        .order("purchase_date", { ascending: false })
+        .order("id")
+        .range(a, b),
+    ),
+    fetchAll<{
+      id: string;
+      number: string;
+      sale_date: string;
+      total: number;
+      customer_name: string | null;
+      status: string;
+    }>((a, b) =>
+      supabase
+        .from("sales")
+        .select("id, number, sale_date, total, customer_name, status")
+        .order("sale_date", { ascending: false })
+        .order("id")
+        .range(a, b),
+    ),
+    fetchAll<{
+      id: string;
+      number: string;
+      created_at: string;
+      total: number;
+      shipping_address: { fullName?: string } | null;
+      fulfilment_status: string;
+    }>((a, b) =>
+      supabase
+        .from("orders")
+        .select("id, number, created_at, total, shipping_address, fulfilment_status")
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(a, b),
+    ),
+  ]);
+  const label = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(" · ");
+  return [
+    ...purchases.map((p) => ({
+      type: "purchase" as const,
+      id: p.id,
+      number: p.number,
+      date: p.purchase_date,
+      label: label(shortDate(p.purchase_date), p.supplier?.name, formatPkr(p.total)),
+    })),
+    ...sales.map((s) => ({
+      type: "sale" as const,
+      id: s.id,
+      number: s.number,
+      date: s.sale_date,
+      label: label(
+        shortDate(s.sale_date),
+        s.customer_name,
+        formatPkr(s.total),
+        s.status === "void" ? "void" : "",
+      ),
+    })),
+    ...orders.map((o) => ({
+      type: "order" as const,
+      id: o.id,
+      number: o.number,
+      date: o.created_at.slice(0, 10),
+      label: label(
+        shortDate(o.created_at),
+        o.shipping_address?.fullName,
+        formatPkr(o.total),
+        o.fulfilment_status === "cancelled" ? "cancelled" : "",
+      ),
+    })),
+  ]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .map(({ date: _, ...o }) => o);
+}
+
+const LINK_COLUMN: Record<LinkType, string> = {
+  purchase: "related_purchase_id",
+  sale: "related_sale_id",
+  order: "related_order_id",
+};
+
+/** Expenses added for one purchase, sale or order (its page shows them). */
+export async function loadLinkedExpenses(type: LinkType, id: string): Promise<ExpenseRow[]> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return [];
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("expenses")
+    .select(COLUMNS)
+    .eq(LINK_COLUMN[type], id)
+    .order("expense_date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .returns<ExpenseRow[]>();
+  return data ?? [];
 }

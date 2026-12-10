@@ -13,6 +13,7 @@ const COLUMNS = [
   "from",
   "to",
   "by",
+  "related",
   "notes",
 ] as const;
 const HEADERS: Record<(typeof COLUMNS)[number], string> = {
@@ -24,6 +25,7 @@ const HEADERS: Record<(typeof COLUMNS)[number], string> = {
   from: "Paid with",
   to: "Paid to or supplier",
   by: "Paid by",
+  related: "Related to",
   notes: "Notes",
 };
 
@@ -61,6 +63,8 @@ export async function GET(request: Request) {
           return e.paidTo;
         case "by":
           return e.paidBy;
+        case "related":
+          return e.link?.number ?? "";
         case "notes":
           return e.notes;
       }

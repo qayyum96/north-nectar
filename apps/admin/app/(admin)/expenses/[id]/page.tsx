@@ -5,7 +5,9 @@ import { Icon } from "@/components/icon";
 import { Card, CardHeader, PageBody, PageHeader, buttonStyles } from "@/components/ui";
 import { requireStaff } from "@/lib/auth";
 import { dateLabel, dateTimeLabel, formatPkr } from "@/lib/format";
-import { loadExpense } from "@/lib/expenses";
+import { LINK_TYPE_LABEL, linkHref } from "@/lib/expense-links";
+import { linkOf, loadExpense } from "@/lib/expenses";
+import Link from "next/link";
 import { ExpenseActions } from "../expense-actions";
 
 export const metadata: Metadata = { title: "Expense" };
@@ -24,6 +26,7 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const e = await loadExpense(id);
   if (!e) notFound();
+  const link = linkOf(e);
   const edited = Date.parse(e.updated_at) - Date.parse(e.created_at) > 60_000;
 
   return (
@@ -68,6 +71,18 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
               <Row label="Date paid">{dateLabel(e.expense_date)}</Row>
               <Row label="Category">{e.category}</Row>
               <Row label="What it was for">{e.description || "—"}</Row>
+              <Row label="Related to">
+                {link ? (
+                  <Link href={linkHref(link)} className="text-forest-600 hover:underline">
+                    {link.number}{" "}
+                    <span className="text-admin-muted font-normal">
+                      · {LINK_TYPE_LABEL[link.type]}
+                    </span>
+                  </Link>
+                ) : (
+                  "—"
+                )}
+              </Row>
               <div className="border-admin-line-soft flex justify-between border-t pt-2 text-[15px] font-bold">
                 <span>Amount</span>
                 <span>{formatPkr(e.amount)}</span>

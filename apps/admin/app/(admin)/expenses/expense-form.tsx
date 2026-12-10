@@ -16,6 +16,7 @@ import {
   fieldStyles,
 } from "@/components/ui";
 import { CATEGORY_HINT } from "@/lib/expense-categories";
+import { LINK_TYPE_LABEL, type LinkOption, linkHref } from "@/lib/expense-links";
 import { PAYMENT_METHODS, type PaymentMethod } from "@/lib/purchase-items";
 import { createBrowserSupabase } from "@/lib/supabase/browser";
 import { saveExpense } from "./actions";
@@ -33,6 +34,7 @@ export interface ExpenseFormValues {
   paidBy: string;
   notes: string;
   receipt: Receipt | null;
+  link: LinkOption | null;
 }
 
 const RED = "border-[#d92d20]";
@@ -53,11 +55,17 @@ function Err({ text }: { text?: string }) {
 
 export function ExpenseForm({
   categories,
+  links,
+  initialLink = null,
   today,
   editing,
 }: {
   /** Ready-made categories plus the ones used before. */
   categories: string[];
+  /** Purchases, other sales and website orders it can be linked to. */
+  links: LinkOption[];
+  /** Opened from a purchase, sale or order page ("Add expense for this purchase"). */
+  initialLink?: LinkOption | null;
   today: string;
   editing?: { id: string; number: string; values: ExpenseFormValues };
 }) {
@@ -72,6 +80,7 @@ export function ExpenseForm({
   const [paidBy, setPaidBy] = useState(v0?.paidBy ?? "");
   const [notes, setNotes] = useState(v0?.notes ?? "");
   const [receipt, setReceipt] = useState<Receipt | null>(v0?.receipt ?? null);
+  const [link, setLink] = useState<LinkOption | null>(v0 ? v0.link : initialLink);
   const [uploading, setUploading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, start] = useTransition();
@@ -115,6 +124,7 @@ export function ExpenseForm({
         paidBy,
         notes,
         receipt,
+        link: link ? { type: link.type, id: link.id } : null,
       });
       if (!result.ok) {
         setErrors(result.fields ?? {});
@@ -122,8 +132,11 @@ export function ExpenseForm({
       }
       toast.show(result.message);
       if (editing) return router.push(`/expenses/${editing.id}`);
+      // Opened from a purchase, sale or order: go back there.
+      if (!another && initialLink && link?.id === initialLink.id)
+        return router.push(linkHref(initialLink));
       if (!another) return router.push("/expenses");
-      // Keep the date and how it was paid; clear the rest for the next receipt.
+      // Keep the date, how it was paid and what it was for; clear the rest for the next receipt.
       setCategory("");
       setNewCategory("");
       setDescription("");
@@ -279,6 +292,23 @@ export function ExpenseForm({
                   />
                   <Err text={errors.description} />
                 </div>
+                <div className="flex flex-col gap-[6px] md:col-span-2">
+                  <Label htmlFor="ex-link">Related to</Label>
+                  <LinkPicker
+                    options={links}
+                    value={link}
+                    invalid={!!errors.link}
+                    onChange={(l) => {
+                      setLink(l);
+                      clear("link");
+                    }}
+                  />
+                  <span className="text-admin-muted text-[14px]">
+                    Optional. The purchase, sale or order this was for, e.g. a transport company
+                    paid for PO-0015. Its totals and what&apos;s owed don&apos;t change.
+                  </span>
+                  <Err text={errors.link} />
+                </div>
               </div>
             </Card>
 
@@ -421,5 +451,119 @@ export function ExpenseForm({
         </form>
       </PageBody>
     </>
+  );
+}
+
+/** Search box for a purchase, other sale or website order by number, supplier or customer. */
+function LinkPicker({
+  options,
+  value,
+  invalid,
+  onChange,
+}: {
+  options: LinkOption[];
+  value: LinkOption | null;
+  invalid: boolean;
+  onChange: (l: LinkOption | null) => void;
+}) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const term = q.trim().toLowerCase();
+  const matches = (
+    term ? options.filter((o) => `${o.number} ${o.label}`.toLowerCase().includes(term)) : options
+  ).slice(0, 8);
+
+  if (value)
+    return (
+      <span className="border-admin-line flex min-h-[42px] items-center gap-3 rounded-[10px] border px-3 py-2">
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="font-semibold">
+            {value.number}{" "}
+            <span className="text-admin-muted font-normal">· {LINK_TYPE_LABEL[value.type]}</span>
+          </span>
+          <span className="text-admin-muted truncate text-[14px]">{value.label}</span>
+        </span>
+        <button
+          type="button"
+          aria-label={`Remove link to ${value.number}`}
+          onClick={() => onChange(null)}
+          className="text-admin-muted grid size-7 cursor-pointer place-items-center rounded-[6px] border-0 bg-transparent hover:text-[#b42318]"
+        >
+          <Icon name="x" size={14} />
+        </button>
+      </span>
+    );
+
+  const pick = (o: LinkOption) => {
+    onChange(o);
+    setQ("");
+    setOpen(false);
+  };
+  return (
+    <div className="relative">
+      <input
+        id="ex-link"
+        role="combobox"
+        aria-expanded={open && matches.length > 0}
+        aria-controls="ex-link-list"
+        aria-autocomplete="list"
+        autoComplete="off"
+        value={q}
+        placeholder="Type a number like PO-0015 or SL-0008, a supplier or a customer"
+        onChange={(e) => {
+          setQ(e.target.value);
+          setOpen(true);
+          setActive(0);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setActive((a) => Math.min(a + 1, matches.length - 1));
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setActive((a) => Math.max(a - 1, 0));
+          } else if (e.key === "Enter" && open && matches[active]) {
+            e.preventDefault();
+            pick(matches[active]);
+          } else if (e.key === "Escape") setOpen(false);
+        }}
+        className={cn(fieldStyles.input, invalid && RED)}
+      />
+      {open && matches.length ? (
+        <ul
+          id="ex-link-list"
+          role="listbox"
+          className="border-admin-line absolute top-[calc(100%+4px)] right-0 left-0 z-20 m-0 max-h-[320px] list-none overflow-y-auto rounded-[10px] border bg-white p-1 shadow-[0_8px_24px_rgba(0,0,0,0.12)]"
+        >
+          {matches.map((o, i) => (
+            <li
+              key={`${o.type}-${o.id}`}
+              role="option"
+              aria-selected={i === active}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(o);
+              }}
+              onMouseEnter={() => setActive(i)}
+              className={cn(
+                "flex cursor-pointer flex-col rounded-[8px] px-3 py-2",
+                i === active && "bg-[#f3f7f1]",
+              )}
+            >
+              <span className="font-semibold">
+                {o.number}{" "}
+                <span className="text-admin-muted font-normal">· {LINK_TYPE_LABEL[o.type]}</span>
+              </span>
+              <span className="text-admin-muted truncate text-[14px]">{o.label}</span>
+            </li>
+          ))}
+        </ul>
+      ) : open && term ? (
+        <p className="text-admin-muted m-0 pt-1 text-[14px]">No purchase, sale or order matches.</p>
+      ) : null}
+    </div>
   );
 }

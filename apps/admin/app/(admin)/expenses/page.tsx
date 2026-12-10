@@ -6,6 +6,7 @@ import { ListToolbar } from "@/components/list-toolbar";
 import { ButtonLink, Card, EmptyState, KpiStrip, PageBody, PageHeader } from "@/components/ui";
 import { requireStaff } from "@/lib/auth";
 import { PURCHASE_CATEGORY, categoryList } from "@/lib/expense-categories";
+import { linkHref } from "@/lib/expense-links";
 import {
   EXPENSE_SORTS,
   expenseKpis,
@@ -41,6 +42,11 @@ export default async function ExpensesPage({
     paidFrom: e.paidFrom,
     amount: formatPkr(e.amount),
     hasReceipt: e.hasReceipt,
+    link: e.link ? { number: e.link.number, href: linkHref(e.link) } : null,
+    amountValue: e.amount,
+    chargeLine: e.chargeLine,
+    chargeName: e.chargeName,
+    supplier: e.source === "purchase" ? e.paidTo : "",
   }));
   const filterQuery = new URLSearchParams(
     Object.entries({
@@ -64,6 +70,7 @@ export default async function ExpensesPage({
       { key: "from", label: "Paid with", on: true },
       { key: "to", label: "Paid to", on: true },
       { key: "by", label: "Paid by", on: false },
+      { key: "related", label: "Related to", on: true },
       { key: "notes", label: "Notes", on: false },
     ],
   };

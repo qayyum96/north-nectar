@@ -2,6 +2,7 @@ import { cn } from "@northnectar/ui";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Card, CardHeader, PageBody, PageHeader, StatusBadge } from "@/components/ui";
+import { RelatedExpenses } from "@/components/related-expenses";
 import { requireStaff } from "@/lib/auth";
 import { dateLabel, dateTimeLabel, formatPhone, formatPkr, plural } from "@/lib/format";
 import { quantityLabel } from "@/lib/purchase-items";
@@ -273,6 +274,7 @@ export default async function SalePage({ params }: { params: Promise<{ id: strin
                 <p className="text-admin-muted m-0 whitespace-pre-line">{s.notes}</p>
               </Card>
             ) : null}
+            {staff.role !== "staff" ? <RelatedExpenses type="sale" id={s.id} /> : null}
           </div>
         </div>
       </PageBody>

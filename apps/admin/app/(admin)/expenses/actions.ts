@@ -28,6 +28,8 @@ const schema = z.object({
       size: z.number().int(),
     })
     .nullable(),
+  // The purchase, other sale or website order it was for, if any.
+  link: z.object({ type: z.enum(["purchase", "sale", "order"]), id: z.string().uuid() }).nullable(),
 });
 
 export type ExpenseInput = z.input<typeof schema>;
@@ -37,6 +39,10 @@ export type ExpenseResult =
 
 function after(id?: string) {
   revalidatePath("/expenses");
+  // Purchase, sale and order pages list their related expenses.
+  revalidatePath("/purchases", "layout");
+  revalidatePath("/sales", "layout");
+  revalidatePath("/orders", "layout");
   if (id) revalidatePath(`/expenses/${id}`);
   revalidatePath("/reports");
   revalidatePath("/");
@@ -86,7 +92,18 @@ export async function saveExpense(id: string | null, input: ExpenseInput): Promi
     receipt_path: v.receipt?.path ?? null,
     receipt_name: v.receipt?.name ?? null,
     receipt_size: v.receipt?.size ?? null,
+    related_purchase_id: v.link?.type === "purchase" ? v.link.id : null,
+    related_sale_id: v.link?.type === "sale" ? v.link.id : null,
+    related_order_id: v.link?.type === "order" ? v.link.id : null,
   };
+  const failed = (code?: string): ExpenseResult =>
+    code === "23503"
+      ? {
+          ok: false,
+          error: "The purchase, sale or order it's linked to no longer exists. Choose it again.",
+          fields: { link: "Choose it again" },
+        }
+      : { ok: false, error: "The expense couldn't be saved. Please try again." };
   const supabase = await createClient();
 
   if (id === null) {
@@ -95,8 +112,7 @@ export async function saveExpense(id: string | null, input: ExpenseInput): Promi
       .insert(row)
       .select("id, number")
       .single<{ id: string; number: string }>();
-    if (error || !data)
-      return { ok: false, error: "The expense couldn't be saved. Please try again." };
+    if (error || !data) return failed(error?.code);
     after(data.id);
     return { ok: true, id: data.id, number: data.number, message: `Expense ${data.number} saved` };
   }
@@ -114,8 +130,7 @@ export async function saveExpense(id: string | null, input: ExpenseInput): Promi
     .eq("id", id)
     .select("id, number")
     .maybeSingle<{ id: string; number: string }>();
-  if (error || !data)
-    return { ok: false, error: "The expense couldn't be saved. Please try again." };
+  if (error || !data) return failed(error?.code);
   if (before.receipt_path && before.receipt_path !== row.receipt_path)
     await removeReceipt(supabase, before.receipt_path);
   after(id);

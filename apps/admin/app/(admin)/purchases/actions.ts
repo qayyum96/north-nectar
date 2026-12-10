@@ -444,3 +444,133 @@ export async function updatePurchaseItem(
   await after();
   return { ok: true, message: "Item saved" };
 }
+
+/* ----------------------------------------------------------------------------------------------
+ * Charges on a purchase (cargo, carton, delivery…), edited or deleted from the Expenses page
+ * -------------------------------------------------------------------------------------------- */
+
+type SavedPurchase = NonNullable<Awaited<ReturnType<typeof loadPurchase>>>;
+
+/** A saved item as admin_update_purchase takes it back (same id: keeps its payments). */
+type PayloadLine = { quantity: number; unit_cost: number } & Record<string, unknown>;
+function payloadLine(l: SavedPurchase["lines"][number]): PayloadLine {
+  return l.item_type === "catalogue" && l.variant_id
+    ? {
+        id: l.id,
+        item_type: "catalogue",
+        variant_id: l.variant_id,
+        quantity: l.quantity,
+        unit_cost: l.unit_cost,
+        detail: l.detail ?? "",
+      }
+    : {
+        id: l.id,
+        item_type: "custom",
+        variant_id: null,
+        description: l.description,
+        size: l.size ?? "",
+        unit: l.unit ?? "",
+        add_to_inventory: l.item_type === "catalogue" ? true : l.add_to_inventory,
+        quantity: l.quantity,
+        unit_cost: l.unit_cost,
+        detail: l.detail ?? "",
+      };
+}
+
+/** Saves the purchase with these items and delivery; everything else stays as it is. */
+async function resave(
+  p: SavedPurchase,
+  lines: PayloadLine[],
+  deliveryCost: number,
+): Promise<ItemResult> {
+  if (!lines.length) return itemError("LAST_ITEM");
+  const total = lines.reduce((n, l) => n + Math.round(l.quantity * l.unit_cost), 0) + deliveryCost;
+  if (p.amount_paid > total) return itemError(`PAID_MORE_THAN_TOTAL:${p.amount_paid}`);
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("admin_update_purchase", {
+    p_purchase: p.id,
+    p: {
+      supplier_id: p.supplier_id ?? "",
+      purchase_date: p.purchase_date,
+      reference: p.reference ?? "",
+      delivery_cost: deliveryCost,
+      amount_paid: p.amount_paid,
+      paid_by: p.paid_by ?? "",
+      notes: p.notes,
+      bill_path: p.bill_path ?? "",
+      bill_name: p.bill_name ?? "",
+      bill_size: p.bill_size,
+      lines,
+    },
+  });
+  if (error) return itemError(error.message);
+  revalidatePath(`/purchases/${p.id}`);
+  revalidatePath("/expenses");
+  revalidatePath("/reports");
+  await after();
+  return { ok: true, message: "Saved" };
+}
+
+/**
+ * `lineId`: a charge item on the purchase, or null for its "Delivery to warehouse". `change`:
+ * the new name and amount, or null to remove it. The purchase's total changes with it.
+ */
+async function changeCharge(
+  purchaseId: string,
+  lineId: string | null,
+  change: { description: string; amount: number } | null,
+): Promise<ItemResult> {
+  await requireStaff(["owner", "manager"]);
+  if (!uuid.test(purchaseId) || (lineId !== null && !uuid.test(lineId)))
+    return { ok: false, error: "Charge not found." };
+  const p = await loadPurchase(purchaseId);
+  if (!p) return { ok: false, error: "This purchase no longer exists." };
+  const active = p.lines.filter((l) => !l.archived_at);
+  if (lineId === null) return resave(p, active.map(payloadLine), change ? change.amount : 0);
+  const line = active.find((l) => l.id === lineId);
+  if (!line || line.item_type !== "custom" || line.add_to_inventory)
+    return itemError("LINE_NOT_FOUND");
+  const lines = active
+    .filter((l) => change || l.id !== lineId)
+    .map((l) =>
+      l.id === lineId && change
+        ? {
+            ...payloadLine(l),
+            description: change.description,
+            // One charge of the new amount (a cargo bill is one amount, not units).
+            quantity: 1,
+            unit: l.unit ?? "",
+            unit_cost: change.amount,
+          }
+        : payloadLine(l),
+    );
+  return resave(p, lines, p.delivery_cost);
+}
+
+export async function updatePurchaseCharge(
+  purchaseId: string,
+  lineId: string | null,
+  description: string,
+  amount: number,
+): Promise<ItemResult> {
+  const name = description.trim();
+  if (lineId !== null && (!name || name.length > 160))
+    return { ok: false, error: "Add what the charge was for." };
+  if (!Number.isInteger(amount) || amount < 1 || amount > 100_000_000)
+    return { ok: false, error: "Add the amount in whole rupees." };
+  const r = await changeCharge(purchaseId, lineId, { description: name, amount });
+  return r.ok ? { ok: true, message: "Expense saved" } : r;
+}
+
+export async function deletePurchaseCharge(
+  purchaseId: string,
+  lineId: string | null,
+): Promise<ItemResult> {
+  const r = await changeCharge(purchaseId, lineId, null);
+  if (!r.ok && /only item left/.test(r.error))
+    return {
+      ok: false,
+      error: "This is the only item on the purchase. Delete the purchase from its page instead.",
+    };
+  return r.ok ? { ok: true, message: "Expense deleted" } : r;
+}
