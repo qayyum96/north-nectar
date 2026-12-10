@@ -7,6 +7,7 @@ import { loadProduct } from "@/lib/catalogue";
 import { slugify } from "@/lib/catalogue-shared";
 import { fetchAll } from "@/lib/fetch-all";
 import type { ImportContext } from "@/lib/import-kinds";
+import { PURCHASE_CATEGORY } from "@/lib/expense-categories";
 import { loadStock } from "@/lib/inventory";
 import { PAYMENT_METHODS } from "@/lib/purchase-items";
 import { revalidateStorefront } from "@/lib/revalidate";
@@ -17,24 +18,49 @@ import { createClient } from "@/lib/supabase/server";
 export async function importContext(): Promise<ImportContext> {
   await requireStaff(["owner", "manager"]);
   const supabase = await createClient();
-  const [stock, cats, bills, sales] = await Promise.all([
+  const [stock, cats, bills, sales, expenses, orders] = await Promise.all([
     loadStock(supabase),
     supabase.from("categories").select("name").order("name"),
-    fetchAll<{ number: string; reference: string | null; supplier: { name: string } | null }>(
-      (a, b) =>
-        supabase
-          .from("purchases")
-          .select("number, reference, supplier:suppliers(name)")
-          .order("id")
-          .range(a, b),
-    ).catch(() => []),
-    fetchAll<{ number: string; channel: string; reference: string | null }>((a, b) =>
+    fetchAll<{
+      id: string;
+      number: string;
+      reference: string | null;
+      supplier: { name: string } | null;
+    }>((a, b) =>
       supabase
-        .from("sales")
-        .select("number, channel, reference")
-        .eq("status", "completed")
+        .from("purchases")
+        .select("id, number, reference, supplier:suppliers(name)")
         .order("id")
         .range(a, b),
+    ).catch(() => []),
+    fetchAll<{
+      id: string;
+      number: string;
+      channel: string;
+      reference: string | null;
+      status: string;
+    }>((a, b) =>
+      supabase
+        .from("sales")
+        .select("id, number, channel, reference, status")
+        .order("id")
+        .range(a, b),
+    ).catch(() => []),
+    fetchAll<{
+      number: string;
+      expense_date: string;
+      category: string;
+      amount: number;
+      description: string | null;
+    }>((a, b) =>
+      supabase
+        .from("expenses")
+        .select("number, expense_date, category, amount, description")
+        .order("id")
+        .range(a, b),
+    ).catch(() => []),
+    fetchAll<{ id: string; number: string }>((a, b) =>
+      supabase.from("orders").select("id, number").order("id").range(a, b),
     ).catch(() => []),
   ]);
   return {
@@ -52,7 +78,21 @@ export async function importContext(): Promise<ImportContext> {
       reference: p.reference,
       supplier: p.supplier?.name ?? "",
     })),
-    sales,
+    sales: sales
+      .filter((s) => s.status === "completed")
+      .map((s) => ({ number: s.number, channel: s.channel, reference: s.reference })),
+    expenses: expenses.map((e) => ({
+      number: e.number,
+      date: e.expense_date,
+      category: e.category,
+      amount: e.amount,
+      description: e.description ?? "",
+    })),
+    links: [
+      ...bills.map((p) => ({ type: "purchase" as const, id: p.id, number: p.number })),
+      ...sales.map((s) => ({ type: "sale" as const, id: s.id, number: s.number })),
+      ...orders.map((o) => ({ type: "order" as const, id: o.id, number: o.number })),
+    ],
     today: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date()),
   };
 }
@@ -119,6 +159,18 @@ const saleRow = z
       ? r.variantId !== null && Number.isInteger(r.quantity)
       : r.variantId === null && r.name.length > 0,
   );
+const expenseRow = z.object({
+  row: z.number(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  category: z.string().trim().min(1).max(60),
+  description: z.string().trim().max(200),
+  amount: z.number().int().min(1).max(1_000_000_000),
+  method: z.enum(PAYMENT_METHODS),
+  paidTo: z.string().trim().max(120),
+  paidBy: z.string().trim().max(120),
+  notes: z.string().trim().max(2000),
+  link: z.object({ type: z.enum(["purchase", "sale", "order"]), id: z.string().uuid() }).nullable(),
+});
 const movementRow = z.object({
   row: z.number(),
   variantId: z.string().min(1),
@@ -142,7 +194,7 @@ const productRow = z.object({
 });
 
 const input = z.object({
-  kind: z.enum(["products", "purchases", "movements", "sales"]),
+  kind: z.enum(["products", "purchases", "movements", "sales", "expenses"]),
   /** Sales: take catalogue items off stock (false for past sales already counted). */
   reduceStock: z.boolean().optional(),
   fileName: z.string().min(1).max(200),
@@ -369,6 +421,61 @@ export async function runImport(raw: ImportInput): Promise<ImportResult> {
       summary =
         `${sales} ${sales === 1 ? "sale" : "sales"} · ${units.toLocaleString("en-US")} units ` +
         (v.reduceStock === false ? "recorded, stock unchanged" : "taken off stock");
+    } else if (v.kind === "expenses") {
+      const rows = z.array(expenseRow).parse(v.rows);
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(
+        new Date(),
+      );
+      const fine: typeof rows = [];
+      for (const r of rows) {
+        if (r.date > today) errors.push({ row: r.row, message: "Date is in the future" });
+        else if (r.category.toLowerCase() === PURCHASE_CATEGORY.toLowerCase())
+          errors.push({ row: r.row, message: "Charges on purchases are recorded on the purchase" });
+        else fine.push(r);
+      }
+      const record = (r: (typeof rows)[number]) => ({
+        expense_date: r.date,
+        category: r.category,
+        description: r.description,
+        amount: r.amount,
+        paid_from: r.method,
+        paid_to: r.paidTo,
+        paid_by: r.paidBy,
+        notes: r.notes,
+        related_purchase_id: r.link?.type === "purchase" ? r.link.id : null,
+        related_sale_id: r.link?.type === "sale" ? r.link.id : null,
+        related_order_id: r.link?.type === "order" ? r.link.id : null,
+        import_id: imp.id,
+      });
+      // In date order, so the EX numbers follow the dates. 200 at a time; a batch that fails is
+      // retried row by row so only the bad rows are left out.
+      fine.sort((a, b) => a.date.localeCompare(b.date) || a.row - b.row);
+      let total = 0;
+      for (let i = 0; i < fine.length; i += 200) {
+        const batch = fine.slice(i, i + 200);
+        const { error } = await supabase.from("expenses").insert(batch.map(record));
+        if (!error) {
+          imported += batch.length;
+          total += batch.reduce((t, r) => t + r.amount, 0);
+          continue;
+        }
+        for (const r of batch) {
+          const { error: one } = await supabase.from("expenses").insert(record(r));
+          if (one)
+            errors.push({
+              row: r.row,
+              message:
+                one.code === "23503"
+                  ? "The purchase, sale or order it's related to no longer exists"
+                  : "Couldn't be saved",
+            });
+          else {
+            imported++;
+            total += r.amount;
+          }
+        }
+      }
+      summary = `${imported} ${imported === 1 ? "expense" : "expenses"} worth Rs ${total.toLocaleString("en-US")}`;
     } else if (v.kind === "movements") {
       const rows = z.array(movementRow).parse(v.rows);
       for (const r of rows) {
@@ -530,6 +637,7 @@ export async function runImport(raw: ImportInput): Promise<ImportResult> {
     "/suppliers",
     "/products",
     "/sales",
+    "/expenses",
     "/reports",
   ])
     revalidatePath(p);
@@ -562,6 +670,7 @@ export async function undoImport(id: string): Promise<ImportResult> {
     "/suppliers",
     "/products",
     "/sales",
+    "/expenses",
     "/reports",
   ])
     revalidatePath(p);

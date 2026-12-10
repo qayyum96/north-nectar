@@ -61,10 +61,12 @@ export default async function ImportsPage({
               {
                 name: "kind",
                 label: "All types",
-                options: (["products", "purchases", "sales", "movements"] as const).map((k) => ({
-                  value: k,
-                  label: KIND_LABEL[k],
-                })),
+                options: (["products", "purchases", "sales", "expenses", "movements"] as const).map(
+                  (k) => ({
+                    value: k,
+                    label: KIND_LABEL[k],
+                  }),
+                ),
               },
               {
                 name: "status",

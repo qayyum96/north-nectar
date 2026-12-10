@@ -16,6 +16,7 @@ import {
 } from "@/lib/expenses";
 import { dateLabel, formatPkr, plural } from "@/lib/format";
 import { PAYMENT_METHODS } from "@/lib/purchase-items";
+import { ImportButton } from "../imports/import-wizard";
 import { ExpensesTable } from "./expenses-table";
 
 export const metadata: Metadata = { title: "Expenses" };
@@ -87,6 +88,7 @@ export default async function ExpensesPage({
       actions={
         <>
           {all.length ? <ExportButton {...exportProps} /> : null}
+          <ImportButton kind="expenses" />
           <ButtonLink href="/expenses/new" variant="primary" icon="plus">
             Add expense
           </ButtonLink>
@@ -114,6 +116,7 @@ export default async function ExpensesPage({
                 <ButtonLink href="/expenses/new" variant="primary" icon="plus">
                   Add expense
                 </ButtonLink>
+                <ImportButton kind="expenses" label="Import from Excel" />
               </div>
             </div>
           </Card>

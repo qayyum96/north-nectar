@@ -8,16 +8,18 @@ import {
   splitNameSize,
   withoutSizes,
 } from "./purchase-items";
+import { EXPENSE_CATEGORIES, PURCHASE_CATEGORY } from "./expense-categories";
 import { CHANNEL_LABEL, type SaleChannel, parseChannel } from "./sale-channels";
 import { type Sheet, parseDate, parseNumber } from "./spreadsheet";
 
-export type ImportKind = "products" | "purchases" | "movements" | "sales";
+export type ImportKind = "products" | "purchases" | "movements" | "sales" | "expenses";
 
 export const KIND_LABEL: Record<ImportKind, string> = {
   products: "Products",
   purchases: "Purchases",
   movements: "Stock movements",
   sales: "Other sales",
+  expenses: "Expenses",
 };
 
 export interface ImportField {
@@ -28,6 +30,71 @@ export interface ImportField {
 }
 
 export const FIELDS: Record<ImportKind, ImportField[]> = {
+  // The same columns as Expenses > Export.
+  expenses: [
+    {
+      key: "date",
+      label: "Date",
+      required: true,
+      synonyms: ["date", "expense date", "paid on", "day"],
+    },
+    {
+      key: "category",
+      label: "Category",
+      required: true,
+      synonyms: ["category", "expense category", "head", "expense head", "type", "account"],
+    },
+    {
+      key: "description",
+      label: "What it was for",
+      synonyms: [
+        "description",
+        "details",
+        "detail",
+        "for",
+        "particulars",
+        "item",
+        "purpose",
+        "narration",
+      ],
+    },
+    {
+      key: "amount",
+      label: "Amount",
+      required: true,
+      synonyms: ["amount", "amount paid", "cost", "total", "price", "spent"],
+    },
+    {
+      key: "method",
+      label: "Paid with (Cash, Bank transfer, JazzCash, Easypaisa, Cheque)",
+      synonyms: [
+        "paid with",
+        "payment method",
+        "method",
+        "mode",
+        "payment mode",
+        "paid from",
+        "payment",
+      ],
+    },
+    {
+      key: "paidTo",
+      label: "Paid to or supplier",
+      synonyms: ["paid to", "payee", "vendor", "supplier", "shop", "paid to or supplier"],
+    },
+    { key: "paidBy", label: "Paid by", synonyms: ["paid by", "by", "spent by", "staff"] },
+    {
+      key: "related",
+      label: "Related to (purchase, sale or order no.)",
+      synonyms: ["related to", "related", "purchase no", "sale no", "order no", "linked to"],
+    },
+    {
+      key: "number",
+      label: "Expense no. (skips ones already recorded)",
+      synonyms: ["expense", "expense no", "expense number", "number", "no"],
+    },
+    { key: "notes", label: "Notes", synonyms: ["notes", "note", "remarks", "comment", "comments"] },
+  ],
   sales: [
     {
       key: "sale",
@@ -270,6 +337,64 @@ export const FIELDS: Record<ImportKind, ImportField[]> = {
 };
 
 export const TEMPLATES: Record<ImportKind, string[][]> = {
+  // The same columns as Expenses > Export (Expense no. left out: new ones get a number).
+  expenses: [
+    [
+      "Date",
+      "Category",
+      "What it was for",
+      "Amount (PKR)",
+      "Paid with",
+      "Paid to or supplier",
+      "Paid by",
+      "Related to",
+      "Notes",
+    ],
+    [
+      "01/12/2026",
+      "Packaging",
+      "200 glass jars 250g",
+      "9000",
+      "Cash",
+      "Raja Bazaar jar shop",
+      "",
+      "",
+      "",
+    ],
+    [
+      "03/12/2026",
+      "Courier and delivery",
+      "TCS pickups, week 1",
+      "2450",
+      "JazzCash",
+      "TCS",
+      "",
+      "",
+      "",
+    ],
+    [
+      "05/12/2026",
+      "Marketing and ads",
+      "Facebook ads",
+      "5000",
+      "Bank transfer",
+      "Meta",
+      "",
+      "",
+      "December boost",
+    ],
+    [
+      "06/12/2026",
+      "Transport and fuel",
+      "Cargo to Rawalpindi",
+      "1800",
+      "Cash",
+      "Daewoo cargo",
+      "",
+      "PO-0012",
+      "",
+    ],
+  ],
   // The same columns as Other sales > Export. Lines with the same Sale no. are one sale.
   sales: [
     [
@@ -580,6 +705,16 @@ export interface ImportContext {
   purchases?: { number: string; supplier: string; reference: string | null }[];
   /** Sales already recorded (not void), so the same receipt isn't imported twice. */
   sales?: { number: string; channel: string; reference: string | null }[];
+  /** Expenses already recorded, so the same expense isn't imported twice. */
+  expenses?: {
+    number: string;
+    date: string;
+    category: string;
+    amount: number;
+    description: string;
+  }[];
+  /** Purchases, other sales and website orders an expense can be related to, by number. */
+  links?: { type: "purchase" | "sale" | "order"; id: string; number: string }[];
 }
 
 /** Choices made in the import wizard. */
@@ -602,6 +737,7 @@ export function validateRows(
   if (kind === "purchases")
     return validatePurchases(sheet, mapping, ctx, options.unknownItems ?? "error");
   if (kind === "sales") return validateSales(sheet, mapping, ctx, options);
+  if (kind === "expenses") return validateExpenses(sheet, mapping, ctx);
   const col = (key: string) => mapping.indexOf(key);
   const get = (r: string[], key: string) => (col(key) >= 0 ? (r[col(key)] ?? "") : "");
   const rows: PreviewRow[] = [];
@@ -1442,6 +1578,163 @@ function validateSales(
   return {
     columns: ["Row", "Date", "Channel", "Item", "Qty", "Unit price", "Problem"],
     grid: "50px 96px 130px 1.6fr 60px 90px 1.4fr",
+    rows,
+    ready: ready as unknown as Record<string, unknown>[],
+    errors,
+    summary,
+  };
+}
+
+/* ----------------------------------------------------------------------------------------------
+ * Expenses
+ * -------------------------------------------------------------------------------------------- */
+
+export interface ExpenseImportRow {
+  row: number;
+  date: string;
+  category: string;
+  description: string;
+  amount: number;
+  method: PaymentMethod;
+  paidTo: string;
+  paidBy: string;
+  notes: string;
+  link: { type: "purchase" | "sale" | "order"; id: string } | null;
+}
+
+function validateExpenses(sheet: Sheet, mapping: string[], ctx: ImportContext): ValidationResult {
+  const col = (key: string) => mapping.indexOf(key);
+  const get = (r: string[], key: string) => (col(key) >= 0 ? (r[col(key)] ?? "") : "");
+  const recorded = ctx.expenses ?? [];
+  const byNumber = new Map(recorded.map((e) => [e.number.toLowerCase(), e]));
+  const sameKey = (date: string, category: string, amount: number, description: string) =>
+    [date, category.toLowerCase(), amount, description.toLowerCase()].join("|");
+  const bySame = new Map(
+    recorded.map((e) => [sameKey(e.date, e.category, e.amount, e.description), e]),
+  );
+  // Known names keep their spelling: "packaging" becomes "Packaging".
+  const known = new Map<string, string>();
+  for (const c of [...EXPENSE_CATEGORIES, ...recorded.map((e) => e.category)])
+    if (!known.has(c.toLowerCase())) known.set(c.toLowerCase(), c);
+  const links = new Map((ctx.links ?? []).map((l) => [l.number.toLowerCase(), l]));
+
+  const rows: PreviewRow[] = [];
+  const ready: ExpenseImportRow[] = [];
+  const errors: { row: number; message: string }[] = [];
+  let cashByDefault = 0;
+  const newCategories = new Set<string>();
+
+  sheet.rows.forEach((r, i) => {
+    const rowNo = i + 2; // header is row 1
+    const problems: string[] = [];
+    const bad: number[] = [];
+    const fail = (message: string, column?: number) => {
+      problems.push(message);
+      if (column !== undefined) bad.push(column);
+    };
+
+    const dateText = get(r, "date").trim();
+    const date = dateText ? parseDate(dateText) : null;
+    if (!dateText) fail("Date is missing", 1);
+    else if (!date) fail("Date isn't a date", 1);
+    else if (date > ctx.today) fail("Date is in the future", 1);
+
+    const categoryText = get(r, "category").trim().replace(/\s+/g, " ");
+    let category = "";
+    if (!categoryText) fail("Category is missing", 2);
+    else if (categoryText.toLowerCase() === PURCHASE_CATEGORY.toLowerCase())
+      fail("Charges on purchases are recorded on the purchase itself", 2);
+    else if (categoryText.length > 60) fail("Category is too long (up to 60 characters)", 2);
+    else {
+      category = known.get(categoryText.toLowerCase()) ?? categoryText;
+      if (!known.has(categoryText.toLowerCase())) newCategories.add(category);
+    }
+
+    const description = get(r, "description").trim().replace(/\s+/g, " ");
+    if (description.length > 200) fail("What it was for is too long (up to 200 characters)", 3);
+
+    const amountText = get(r, "amount").trim();
+    const amount = parseNumber(amountText);
+    if (amount === null) fail("Amount is missing", 4);
+    else if (Number.isNaN(amount) || amount <= 0) fail("Amount must be a number above 0", 4);
+    else if (amount > 1_000_000_000) fail("Amount is too large", 4);
+
+    const methodText = get(r, "method").trim();
+    let method: PaymentMethod | null = "Cash";
+    if (methodText) {
+      method = parsePaymentMethod(methodText);
+      if (!method) fail("Paid with must be Cash, Bank transfer, JazzCash, Easypaisa or Cheque", 5);
+    }
+
+    const paidTo = get(r, "paidTo").trim().replace(/\s+/g, " ");
+    const paidBy = get(r, "paidBy").trim().replace(/\s+/g, " ");
+    if (paidTo.length > 120) fail("Paid to is too long (up to 120 characters)");
+    if (paidBy.length > 120) fail("Paid by is too long (up to 120 characters)");
+    const notes = get(r, "notes").trim();
+    if (notes.length > 2000) fail("Notes are too long (up to 2,000 characters)");
+
+    const relatedText = get(r, "related").trim();
+    let link: ExpenseImportRow["link"] = null;
+    if (relatedText) {
+      const found = links.get(relatedText.toLowerCase());
+      if (found) link = { type: found.type, id: found.id };
+      else fail(`No purchase, sale or order ${relatedText}`);
+    }
+
+    const rounded = amount !== null && !Number.isNaN(amount) ? Math.round(amount) : 0;
+    const numberText = get(r, "number").trim();
+    const already =
+      (numberText ? byNumber.get(numberText.toLowerCase()) : undefined) ??
+      (date && category && rounded
+        ? bySame.get(sameKey(date, category, rounded, description))
+        : undefined);
+    if (already) fail(`Already recorded as ${already.number}`);
+
+    rows.push({
+      row: rowNo,
+      cells: [
+        String(rowNo),
+        date ?? (dateText || "Empty"),
+        category || categoryText || "Empty",
+        description || "—",
+        amountText ? rs(rounded) : "Empty",
+        method ?? methodText,
+      ],
+      bad,
+      problem: problems[0] ?? "",
+    });
+    if (problems.length || !date || !method) {
+      errors.push({ row: rowNo, message: problems.join("; ") || "Couldn't be read" });
+      return;
+    }
+    if (!methodText) cashByDefault++;
+    ready.push({
+      row: rowNo,
+      date,
+      category,
+      description,
+      amount: rounded,
+      method,
+      paidTo,
+      paidBy,
+      notes,
+      link,
+    });
+  });
+
+  const total = ready.reduce((s, x) => s + x.amount, 0);
+  const fresh = [...newCategories].filter((c) => ready.some((x) => x.category === c));
+  const summary =
+    `This records ${ready.length} ${ready.length === 1 ? "expense" : "expenses"} worth ${rs(total)}.` +
+    (fresh.length
+      ? ` New ${fresh.length === 1 ? "category" : "categories"}: ${fresh.join(", ")}.`
+      : "") +
+    (cashByDefault
+      ? ` ${cashByDefault} ${cashByDefault === 1 ? "row doesn't" : "rows don't"} say how it was paid, so Cash is used.`
+      : "");
+  return {
+    columns: ["Row", "Date", "Category", "What it was for", "Amount", "Paid with", "Problem"],
+    grid: "50px 96px 1.1fr 1.6fr 100px 110px 1.4fr",
     rows,
     ready: ready as unknown as Record<string, unknown>[],
     errors,

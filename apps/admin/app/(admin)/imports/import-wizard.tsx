@@ -23,7 +23,7 @@ import { type Sheet, downloadCsv, readSpreadsheet } from "@/lib/spreadsheet";
 import { importContext, runImport } from "./actions";
 
 const STEPS = ["1. Upload", "2. Map columns", "3. Preview", "4. Confirm"];
-const KINDS: ImportKind[] = ["products", "purchases", "sales", "movements"];
+const KINDS: ImportKind[] = ["products", "purchases", "sales", "expenses", "movements"];
 
 function Wizard({ initialKind, onClose }: { initialKind: ImportKind; onClose: () => void }) {
   const [step, setStep] = useState(0);
