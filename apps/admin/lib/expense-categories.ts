@@ -13,6 +13,12 @@ export const EXPENSE_CATEGORIES = [
   "Other",
 ] as const;
 
+/**
+ * Charges recorded on supplier purchases (items with "Add to inventory" off, and delivery to the
+ * warehouse). They show on the Expenses list and in Reports under this name.
+ */
+export const PURCHASE_CATEGORY = "Supplier purchases";
+
 /** Hints under the category picker, so the right one is chosen. */
 export const CATEGORY_HINT: Record<string, string> = {
   Packaging: "Boxes, jars, bags, labels, tape",

@@ -61,7 +61,8 @@ const newLine = (kind: Line["kind"]): Line => ({
   name: "",
   size: "",
   unit: "piece",
-  inventory: false,
+  // Goods by default; cargo, carton or delivery charges are switched off on purpose.
+  inventory: true,
   quantity: "",
   unitCost: "",
 });
@@ -495,7 +496,7 @@ export function PurchaseForm({
                               <span className="text-admin-muted text-[13px]">
                                 {l.inventory
                                   ? "Goods you keep. Counted as inventory in reports."
-                                  : "Off: an expense such as cargo, delivery or packaging."}
+                                  : "Off: a charge such as cargo, carton or delivery. Counted in Expenses."}
                               </span>
                             </span>
                           </label>

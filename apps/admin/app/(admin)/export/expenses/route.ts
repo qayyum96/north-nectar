@@ -1,6 +1,6 @@
 import { getCurrentStaff } from "@/lib/auth";
 import { exportColumns, exportIds, exportRange } from "@/lib/export-range";
-import { filterExpenses, loadExpenses, parseExpenseFilters } from "@/lib/expenses";
+import { filterExpenses, loadExpenseEntries, parseExpenseFilters } from "@/lib/expenses";
 import { dateLabel } from "@/lib/format";
 import { type Cell, exportResponse, parseFormat } from "@/lib/table-export";
 
@@ -22,7 +22,7 @@ const HEADERS: Record<(typeof COLUMNS)[number], string> = {
   description: "What it was for",
   amount: "Amount (PKR)",
   from: "Paid with",
-  to: "Paid to",
+  to: "Paid to or supplier",
   by: "Paid by",
   notes: "Notes",
 };
@@ -35,11 +35,11 @@ export async function GET(request: Request) {
   const range = exportRange(params);
   const ids = new Set(exportIds(params));
   const list = filterExpenses(
-    await loadExpenses(),
+    await loadExpenseEntries(),
     parseExpenseFilters(Object.fromEntries(params)),
   ).filter((e) => {
     if (ids.size) return ids.has(e.id);
-    const d = new Date(`${e.expense_date}T00:00:00+05:00`).toISOString();
+    const d = new Date(`${e.date}T00:00:00+05:00`).toISOString();
     return (!range.from || d >= range.from) && (!range.to || d < range.to);
   });
   const rows = list.map((e) =>
@@ -48,7 +48,7 @@ export async function GET(request: Request) {
         case "number":
           return e.number;
         case "date":
-          return dateLabel(e.expense_date);
+          return dateLabel(e.date);
         case "category":
           return e.category;
         case "description":
@@ -56,11 +56,11 @@ export async function GET(request: Request) {
         case "amount":
           return e.amount;
         case "from":
-          return e.paid_from;
+          return e.paidFrom;
         case "to":
-          return e.paid_to;
+          return e.paidTo;
         case "by":
-          return e.paid_by;
+          return e.paidBy;
         case "notes":
           return e.notes;
       }

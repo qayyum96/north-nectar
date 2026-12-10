@@ -7,6 +7,10 @@ import { RowMenu } from "@/components/menus";
 import { tableStyles } from "@/components/ui";
 
 export interface ExpenseRowView {
+  key: string;
+  /** "purchase": a charge on a supplier purchase, changed on the purchase itself. */
+  source: "expense" | "purchase";
+  /** The expense's id, or the purchase's. */
   id: string;
   number: string;
   date: string;
@@ -19,10 +23,21 @@ export interface ExpenseRowView {
 }
 
 const GRID = {
-  gridTemplateColumns: "76px 96px minmax(140px,1fr) minmax(200px,1.8fr) 120px 110px 84px 40px",
+  gridTemplateColumns: "76px 96px minmax(150px,1fr) minmax(200px,1.8fr) 120px 110px 84px 40px",
 };
 
-const openReceipt = (id: string) => window.open(`/expenses/${id}/receipt`, "_blank", "noopener");
+const pageOf = (e: ExpenseRowView) =>
+  e.source === "purchase" ? `/purchases/${e.id}` : `/expenses/${e.id}`;
+const receiptOf = (e: ExpenseRowView) =>
+  e.source === "purchase" ? `/purchases/${e.id}/bill` : `/expenses/${e.id}/receipt`;
+
+function FromPurchase() {
+  return (
+    <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-[#f3e6c4] px-[7px] text-[12px] font-bold text-[#6b4e10]">
+      From purchase
+    </span>
+  );
+}
 
 export function ExpensesTable({ rows }: { rows: ExpenseRowView[] }) {
   return (
@@ -43,31 +58,33 @@ export function ExpensesTable({ rows }: { rows: ExpenseRowView[] }) {
           </div>
           {rows.map((e) => (
             <div
-              key={e.id}
+              key={e.key}
               role="row"
               className={cn(tableStyles.row, tableStyles.rowShade, "min-h-[58px]")}
               style={GRID}
             >
               <span role="cell">
-                <Link
-                  href={`/expenses/${e.id}`}
-                  className="font-bold text-forest-600 hover:underline"
-                >
+                <Link href={pageOf(e)} className="font-bold text-forest-600 hover:underline">
                   {e.number}
                 </Link>
               </span>
               <span role="cell" className="text-admin-muted">
                 {e.date}
               </span>
-              <span role="cell" className="min-w-0 truncate font-semibold">
-                {e.category}
+              <span role="cell" className="flex min-w-0 flex-col items-start gap-1">
+                <span className="max-w-full truncate font-semibold">{e.category}</span>
+                {e.source === "purchase" ? <FromPurchase /> : null}
               </span>
               <span role="cell" className="flex min-w-0 flex-col">
                 <span className="truncate">{e.description || "—"}</span>
-                {e.paidTo ? <span className="text-admin-muted truncate">to {e.paidTo}</span> : null}
+                {e.paidTo ? (
+                  <span className="text-admin-muted truncate">
+                    {e.source === "purchase" ? "from" : "to"} {e.paidTo}
+                  </span>
+                ) : null}
               </span>
               <span role="cell" className="text-admin-muted">
-                {e.paidFrom}
+                {e.paidFrom || "—"}
               </span>
               <span role="cell" className="text-right font-bold whitespace-nowrap">
                 {e.amount}
@@ -75,13 +92,13 @@ export function ExpensesTable({ rows }: { rows: ExpenseRowView[] }) {
               <span role="cell">
                 {e.hasReceipt ? (
                   <a
-                    href={`/expenses/${e.id}/receipt`}
+                    href={receiptOf(e)}
                     target="_blank"
                     rel="noopener"
                     className="inline-flex items-center gap-[6px] font-semibold text-forest-600 hover:underline"
                   >
                     <Icon name="image" size={16} />
-                    Photo
+                    {e.source === "purchase" ? "Bill" : "Photo"}
                   </a>
                 ) : (
                   <span className="text-[#9a9a96]">None</span>
@@ -89,14 +106,34 @@ export function ExpensesTable({ rows }: { rows: ExpenseRowView[] }) {
               </span>
               <span role="cell">
                 <RowMenu
-                  label={`More actions for ${e.number}`}
-                  actions={[
-                    { label: "View", href: `/expenses/${e.id}` },
-                    { label: "Edit", href: `/expenses/${e.id}/edit` },
-                    ...(e.hasReceipt
-                      ? [{ label: "Receipt photo", onSelect: () => openReceipt(e.id) }]
-                      : []),
-                  ]}
+                  label={`More actions for ${e.number}${e.source === "purchase" ? ` ${e.description}` : ""}`}
+                  actions={
+                    e.source === "purchase"
+                      ? [
+                          { label: "View purchase", href: pageOf(e) },
+                          { label: "Edit purchase", href: `/purchases/${e.id}/edit` },
+                          ...(e.hasReceipt
+                            ? [
+                                {
+                                  label: "Bill photo",
+                                  onSelect: () => window.open(receiptOf(e), "_blank", "noopener"),
+                                },
+                              ]
+                            : []),
+                        ]
+                      : [
+                          { label: "View", href: pageOf(e) },
+                          { label: "Edit", href: `/expenses/${e.id}/edit` },
+                          ...(e.hasReceipt
+                            ? [
+                                {
+                                  label: "Receipt photo",
+                                  onSelect: () => window.open(receiptOf(e), "_blank", "noopener"),
+                                },
+                              ]
+                            : []),
+                        ]
+                  }
                 />
               </span>
             </div>
@@ -105,9 +142,9 @@ export function ExpensesTable({ rows }: { rows: ExpenseRowView[] }) {
       </div>
       <ul className="m-0 flex list-none flex-col p-0 md:hidden">
         {rows.map((e) => (
-          <li key={e.id}>
+          <li key={e.key}>
             <Link
-              href={`/expenses/${e.id}`}
+              href={pageOf(e)}
               className="flex flex-col gap-1 border-b border-[#efefed] px-4 py-3"
             >
               <span className="flex justify-between gap-2">

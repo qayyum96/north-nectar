@@ -2,6 +2,7 @@ import "server-only";
 import { fetchAll } from "@/lib/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import { monthStartPk, prevMonthStartPk } from "./inventory";
+import { PURCHASE_CATEGORY } from "./expense-categories";
 import { cleanSearch } from "./orders";
 
 export interface ExpenseRow {
@@ -60,6 +61,123 @@ export async function usedCategories(): Promise<string[]> {
 }
 
 /* ----------------------------------------------------------------------------------------------
+ * The list: expenses added here, plus charges on supplier purchases (cargo, carton, delivery…)
+ * -------------------------------------------------------------------------------------------- */
+
+/** One row of the Expenses list. Purchase rows are changed on the purchase itself. */
+export interface ExpenseEntry {
+  key: string;
+  source: "expense" | "purchase";
+  /** The expense's id, or the purchase's. */
+  id: string;
+  /** EX-0001, or the purchase number. */
+  number: string;
+  date: string;
+  created: string;
+  category: string;
+  description: string;
+  amount: number;
+  paidFrom: string;
+  paidTo: string;
+  paidBy: string;
+  notes: string;
+  hasReceipt: boolean;
+}
+
+interface PurchaseCharges {
+  id: string;
+  number: string;
+  purchase_date: string;
+  created_at: string;
+  delivery_cost: number;
+  paid_by: string | null;
+  bill_path: string | null;
+  supplier: { name: string } | null;
+  lines: {
+    id: string;
+    description: string;
+    size: string | null;
+    detail: string | null;
+    item_type: string;
+    add_to_inventory: boolean;
+    line_total: number;
+    archived_at: string | null;
+  }[];
+}
+
+/** A purchase item that is a charge, not goods: counted as an expense (Reports does the same). */
+export const isCharge = (l: PurchaseCharges["lines"][number]) =>
+  !l.archived_at && l.item_type === "custom" && !l.add_to_inventory;
+
+export async function loadExpenseEntries(): Promise<ExpenseEntry[]> {
+  const supabase = await createClient();
+  const [own, purchases] = await Promise.all([
+    loadExpenses(),
+    fetchAll<PurchaseCharges>((a, b) =>
+      supabase
+        .from("purchases")
+        .select(
+          "id, number, purchase_date, created_at, delivery_cost, paid_by, bill_path, supplier:suppliers(name), lines:purchase_lines(id, description, size, detail, item_type, add_to_inventory, line_total, archived_at)",
+        )
+        .order("id")
+        .range(a, b),
+    ),
+  ]);
+  const out: ExpenseEntry[] = own.map((e) => ({
+    key: e.id,
+    source: "expense",
+    id: e.id,
+    number: e.number,
+    date: e.expense_date,
+    created: e.created_at,
+    category: e.category,
+    description: e.description,
+    amount: e.amount,
+    paidFrom: e.paid_from,
+    paidTo: e.paid_to,
+    paidBy: e.paid_by,
+    notes: e.notes,
+    hasReceipt: !!e.receipt_path,
+  }));
+  for (const p of purchases) {
+    const base = {
+      source: "purchase" as const,
+      id: p.id,
+      number: p.number,
+      date: p.purchase_date,
+      created: p.created_at,
+      category: PURCHASE_CATEGORY,
+      paidFrom: p.paid_by ?? "",
+      paidTo: p.supplier?.name ?? "",
+      paidBy: "",
+      notes: "",
+      hasReceipt: !!p.bill_path,
+    };
+    for (const l of p.lines.filter(isCharge))
+      if (l.line_total > 0)
+        out.push({
+          ...base,
+          key: l.id,
+          description: [l.description, l.size, l.detail].filter(Boolean).join(" · "),
+          amount: l.line_total,
+        });
+    if (p.delivery_cost > 0)
+      out.push({
+        ...base,
+        key: `${p.id}-delivery`,
+        description: "Delivery to warehouse",
+        amount: p.delivery_cost,
+      });
+  }
+  return out.sort(
+    (a, b) =>
+      b.date.localeCompare(a.date) ||
+      b.created.localeCompare(a.created) ||
+      a.key.localeCompare(b.key),
+  );
+}
+
+/* ----------------------------------------------------------------------------------------------
  * List filters
  * -------------------------------------------------------------------------------------------- */
 
@@ -105,20 +223,20 @@ function yearStartPk(now = new Date()): Date {
   return new Date(`${y}-01-01T00:00:00+05:00`);
 }
 
-export function filterExpenses(rows: ExpenseRow[], f: ExpenseFilters, now = new Date()) {
+export function filterExpenses(rows: ExpenseEntry[], f: ExpenseFilters, now = new Date()) {
   const month = monthStartPk(now);
   const prev = prevMonthStartPk(now);
   const year = yearStartPk(now);
   const out = rows.filter((e) => {
     if (f.category && e.category !== f.category) return false;
-    if (f.method && e.paid_from !== f.method) return false;
-    const d = dayStart(e.expense_date);
+    if (f.method && e.paidFrom !== f.method) return false;
+    const d = dayStart(e.date);
     if (f.period === "month" && d < month) return false;
     if (f.period === "last" && (d < prev || d >= month)) return false;
     if (f.period === "year" && d < year) return false;
     if (f.q) {
       const hay =
-        `${e.number} ${e.category} ${e.description} ${e.paid_to} ${e.paid_by} ${e.notes}`.toLowerCase();
+        `${e.number} ${e.category} ${e.description} ${e.paidTo} ${e.paidBy} ${e.notes}`.toLowerCase();
       if (!hay.includes(f.q)) return false;
     }
     return true;
@@ -132,53 +250,23 @@ export function filterExpenses(rows: ExpenseRow[], f: ExpenseFilters, now = new 
  * Totals for the list's top strip
  * -------------------------------------------------------------------------------------------- */
 
-export async function expenseKpis(all: ExpenseRow[], now = new Date()) {
+export function expenseKpis(all: ExpenseEntry[], now = new Date()) {
   const monthStart = monthStartPk(now);
   const prevStart = prevMonthStartPk(now);
   const yearStart = yearStartPk(now);
   const monthName = new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "Asia/Karachi" });
-  const inMonth = all.filter((e) => dayStart(e.expense_date) >= monthStart);
+  const inMonth = all.filter((e) => dayStart(e.date) >= monthStart);
   const inPrev = all.filter((e) => {
-    const d = dayStart(e.expense_date);
+    const d = dayStart(e.date);
     return d >= prevStart && d < monthStart;
   });
-  const sum = (l: ExpenseRow[]) => l.reduce((s, e) => s + e.amount, 0);
+  const sum = (l: ExpenseEntry[]) => l.reduce((s, e) => s + e.amount, 0);
   const month = sum(inMonth);
   const prev = sum(inPrev);
   const byCat = new Map<string, number>();
   for (const e of inMonth) byCat.set(e.category, (byCat.get(e.category) ?? 0) + e.amount);
   const top = [...byCat.entries()].sort((a, b) => b[1] - a[1])[0] ?? null;
-
-  // Expense items and delivery on supplier purchases this month, also counted in net profit.
-  const supabase = await createClient();
-  const key = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(monthStart);
-  const purchases = await fetchAll<{
-    delivery_cost: number;
-    lines: {
-      item_type: string;
-      add_to_inventory: boolean;
-      line_total: number;
-      archived_at: string | null;
-    }[];
-  }>((a, b) =>
-    supabase
-      .from("purchases")
-      .select(
-        "delivery_cost, lines:purchase_lines(item_type, add_to_inventory, line_total, archived_at)",
-      )
-      .gte("purchase_date", key)
-      .order("id")
-      .range(a, b),
-  );
-  const onPurchases = purchases.reduce(
-    (s, p) =>
-      s +
-      p.delivery_cost +
-      p.lines
-        .filter((l) => !l.archived_at && l.item_type === "custom" && !l.add_to_inventory)
-        .reduce((n, l) => n + l.line_total, 0),
-    0,
-  );
+  const fromPurchases = inMonth.filter((e) => e.source === "purchase");
 
   return {
     monthLabel: monthName.format(monthStart),
@@ -187,8 +275,9 @@ export async function expenseKpis(all: ExpenseRow[], now = new Date()) {
     monthCount: inMonth.length,
     prev,
     change: prev > 0 ? Math.round(((month - prev) / prev) * 1000) / 10 : null,
-    year: sum(all.filter((e) => dayStart(e.expense_date) >= yearStart)),
+    year: sum(all.filter((e) => dayStart(e.date) >= yearStart)),
     top: top ? { category: top[0], amount: top[1] } : null,
-    onPurchases,
+    onPurchases: sum(fromPurchases),
+    onPurchasesCount: fromPurchases.length,
   };
 }

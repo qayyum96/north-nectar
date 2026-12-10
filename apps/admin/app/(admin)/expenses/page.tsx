@@ -5,12 +5,12 @@ import { Icon } from "@/components/icon";
 import { ListToolbar } from "@/components/list-toolbar";
 import { ButtonLink, Card, EmptyState, KpiStrip, PageBody, PageHeader } from "@/components/ui";
 import { requireStaff } from "@/lib/auth";
-import { categoryList } from "@/lib/expense-categories";
+import { PURCHASE_CATEGORY, categoryList } from "@/lib/expense-categories";
 import {
   EXPENSE_SORTS,
   expenseKpis,
   filterExpenses,
-  loadExpenses,
+  loadExpenseEntries,
   parseExpenseFilters,
 } from "@/lib/expenses";
 import { dateLabel, formatPkr, plural } from "@/lib/format";
@@ -26,19 +26,21 @@ export default async function ExpensesPage({
 }) {
   await requireStaff(["owner", "manager"]);
   const filters = parseExpenseFilters(await searchParams);
-  const all = await loadExpenses();
-  const k = await expenseKpis(all);
+  const all = await loadExpenseEntries();
+  const k = expenseKpis(all);
   const filtered = filterExpenses(all, filters);
   const rows = filtered.map((e) => ({
+    key: e.key,
+    source: e.source,
     id: e.id,
     number: e.number,
-    date: dateLabel(e.expense_date),
+    date: dateLabel(e.date),
     category: e.category,
     description: e.description,
-    paidTo: e.paid_to,
-    paidFrom: e.paid_from,
+    paidTo: e.paidTo,
+    paidFrom: e.paidFrom,
     amount: formatPkr(e.amount),
-    hasReceipt: !!e.receipt_path,
+    hasReceipt: e.hasReceipt,
   }));
   const filterQuery = new URLSearchParams(
     Object.entries({
@@ -72,7 +74,7 @@ export default async function ExpensesPage({
       title="Expenses"
       subtitle={
         all.length
-          ? `${plural(all.length, "expense")} · ${formatPkr(k.month)} in ${k.monthLabel}`
+          ? `${formatPkr(k.month)} in ${k.monthLabel} · expenses added here and charges on supplier purchases`
           : "Packaging, courier bills, rent, ads, fuel and other running costs"
       }
       actions={
@@ -125,7 +127,7 @@ export default async function ExpensesPage({
             {
               label: "This month",
               value: formatPkr(k.month),
-              note: `${plural(k.monthCount, "expense")} in ${k.monthLabel}`,
+              note: `${plural(k.monthCount, "entry", "entries")} in ${k.monthLabel}`,
             },
             {
               label: "Last month",
@@ -154,9 +156,11 @@ export default async function ExpensesPage({
               note: k.top ? formatPkr(k.top.amount) : "nothing yet this month",
             },
             {
-              label: "On supplier bills",
+              label: "From supplier purchases",
               value: formatPkr(k.onPurchases),
-              note: "cargo, delivery and other expense items on purchases this month",
+              note: k.onPurchasesCount
+                ? `cargo, carton, delivery and other charges this month`
+                : "no charges on purchases this month",
             },
           ]}
         />
@@ -178,10 +182,12 @@ export default async function ExpensesPage({
                 name: "category",
                 label: "All categories",
                 width: 166,
-                options: categoryList(all.map((e) => e.category)).map((c) => ({
-                  value: c,
-                  label: c,
-                })),
+                options: [
+                  ...categoryList(
+                    all.filter((e) => e.source === "expense").map((e) => e.category),
+                  ).map((c) => ({ value: c, label: c })),
+                  { value: PURCHASE_CATEGORY, label: PURCHASE_CATEGORY },
+                ],
               },
               {
                 name: "method",
@@ -198,7 +204,9 @@ export default async function ExpensesPage({
               <ExpensesTable rows={rows} />
               {filtering ? (
                 <div className="border-admin-line flex justify-between border-t px-4 py-3 font-semibold">
-                  <span className="text-admin-muted">{plural(rows.length, "expense")} shown</span>
+                  <span className="text-admin-muted">
+                    {plural(rows.length, "entry", "entries")} shown
+                  </span>
                   <span>{formatPkr(shown)}</span>
                 </div>
               ) : null}

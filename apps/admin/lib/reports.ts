@@ -2,6 +2,7 @@ import "server-only";
 import { fetchAll } from "@/lib/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import type { DashboardRange } from "./dashboard";
+import { PURCHASE_CATEGORY } from "./expense-categories";
 import { loadStock } from "./inventory";
 import { CHANNEL_LABEL, ORDER_CHANNEL_LABEL, type SaleChannel } from "./sale-channels";
 import { loadSales, saleAsOrder } from "./sales";
@@ -280,10 +281,9 @@ export async function loadReports(range: DashboardRange, now = new Date()) {
   };
   for (const e of curE) addCat(e.category, e.amount);
   for (const p of curP) {
-    addCat("Delivery on supplier purchases", p.delivery_cost);
+    addCat(PURCHASE_CATEGORY, p.delivery_cost);
     for (const l of p.lines)
-      if (l.item_type === "custom" && !l.add_to_inventory)
-        addCat("Expense items on supplier purchases", l.line_total);
+      if (l.item_type === "custom" && !l.add_to_inventory) addCat(PURCHASE_CATEGORY, l.line_total);
   }
   const weeklyExpenses = weekly(expenseRows, eDate, (e) => e.amount);
   const weeklyOnPurchases = weekly(purchases, pDate, onPurchases);

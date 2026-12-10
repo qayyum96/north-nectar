@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireStaff } from "@/lib/auth";
+import { PURCHASE_CATEGORY } from "@/lib/expense-categories";
 import { PAYMENT_METHODS } from "@/lib/purchase-items";
 import { createClient } from "@/lib/supabase/server";
 
@@ -61,6 +62,12 @@ export async function saveExpense(id: string | null, input: ExpenseInput): Promi
   }
   const v = parsed.data;
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date());
+  if (v.category.toLowerCase() === PURCHASE_CATEGORY.toLowerCase())
+    return {
+      ok: false,
+      error: `"${PURCHASE_CATEGORY}" is kept for charges recorded on purchases. Choose another category.`,
+      fields: { category: "Choose another category" },
+    };
   if (v.date > today)
     return {
       ok: false,
